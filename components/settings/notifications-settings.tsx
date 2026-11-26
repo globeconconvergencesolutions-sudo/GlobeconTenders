@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bell,
@@ -77,7 +78,7 @@ export function NotificationsSettings({
       setIncludedIds(payload.notifications.includedUserIds ?? []);
       setWorkspaceEnabled(payload.notifications.enabled !== false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load settings");
+      setError(clientErrorMessage(err, "Failed to load settings"));
     } finally {
       setLoading(false);
     }
@@ -126,7 +127,7 @@ export function NotificationsSettings({
       setTimeout(() => setSaved(false), 2500);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save");
+      setError(clientErrorMessage(err, "Failed to save"));
     } finally {
       setSaving(false);
     }
@@ -164,7 +165,7 @@ export function NotificationsSettings({
       await load();
     } catch (err) {
       setSendNowError(
-        err instanceof Error ? err.message : "Could not send tender alerts",
+        clientErrorMessage(err, "Could not send tender alerts"),
       );
     } finally {
       setSendingNow(false);

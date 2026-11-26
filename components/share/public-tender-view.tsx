@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error";
 import {
   CalendarClock,
   Check,
@@ -318,7 +319,7 @@ export function ShareTenderButton({
       setShareUrl(data.shareUrl);
       setOpen(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Share failed");
+      setError(clientErrorMessage(err, "Share failed"));
     } finally {
       setLoading(false);
     }

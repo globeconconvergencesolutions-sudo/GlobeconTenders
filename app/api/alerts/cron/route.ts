@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "@/lib/api/friendly-error";
 import { NextResponse } from "next/server";
 
 import { processAllAlertDigests } from "@/lib/alerts/engine";
@@ -44,7 +45,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Alert cron failed" },
+      { error: publicErrorMessage(error, "Alert cron failed") },
       { status: 500 },
     );
   }

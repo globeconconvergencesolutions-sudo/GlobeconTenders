@@ -11,6 +11,9 @@ import {
 import { handleApiError } from "@/lib/api/errors";
 import { assertCanAddSource } from "@/lib/platform/limits";
 
+// Each install can fetch a portal; give it the same budget as Sync.
+export const maxDuration = 60;
+
 const installSchema = z
   .object({
     catalogId: z.string().optional(),
@@ -45,13 +48,17 @@ export async function POST(request: Request) {
     }
 
     if (payload.all) {
-      const results = await installAllCatalogSources(user.orgId, user.id);
+      const results = await installAllCatalogSources(user.orgId, user.id, {
+        sync,
+      });
       return NextResponse.json({ results });
     }
 
     if (payload.featured) {
       await assertCanAddSource(user.orgId);
-      const results = await installFeaturedCatalogSources(user.orgId, user.id);
+      const results = await installFeaturedCatalogSources(user.orgId, user.id, {
+        sync,
+      });
       return NextResponse.json({ results });
     }
 

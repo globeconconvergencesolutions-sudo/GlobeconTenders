@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error";
 import {
   useCallback,
   useEffect,
@@ -200,7 +201,7 @@ export function BrandingSettings() {
         coverUrl: payload.branding.coverUrl ?? "",
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load branding");
+      setError(clientErrorMessage(err, "Failed to load branding"));
     } finally {
       setLoading(false);
     }
@@ -236,7 +237,7 @@ export function BrandingSettings() {
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload failed");
+      setError(clientErrorMessage(err, "Upload failed"));
     } finally {
       setUploading(null);
     }
@@ -260,7 +261,7 @@ export function BrandingSettings() {
         ...(kind === "logo" ? { logoUrl: "" } : { coverUrl: "" }),
       }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Remove failed");
+      setError(clientErrorMessage(err, "Remove failed"));
     } finally {
       setUploading(null);
     }
@@ -306,7 +307,7 @@ export function BrandingSettings() {
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save");
+      setError(clientErrorMessage(err, "Failed to save"));
     } finally {
       setSaving(false);
     }

@@ -41,6 +41,8 @@ export type SendEmailInput = {
   subject: string;
   html: string;
   text: string;
+  /** Sender display name for this message, e.g. the client's workspace brand. */
+  fromName?: string;
 };
 
 export type EmailConnectionStatus = {
@@ -145,6 +147,11 @@ export async function sendTransactionalEmail(
   await deliverEmail(config, input);
 }
 
+/** Display names cannot carry quotes or line breaks in a From header. */
+function senderName(value: string): string {
+  return value.replace(/["\r\n<>]/g, "").trim().slice(0, 80) || "Tender Watch";
+}
+
 async function deliverEmail(
   config: NonNullable<ReturnType<typeof getEmailConfig>>,
   input: SendEmailInput,
@@ -153,7 +160,7 @@ async function deliverEmail(
   try {
     await withTimeout(
       mailer.sendMail({
-        from: `"${config.fromName}" <${config.user}>`,
+        from: `"${senderName(input.fromName ?? config.fromName)}" <${config.user}>`,
         to: input.to,
         subject: input.subject,
         html: input.html,

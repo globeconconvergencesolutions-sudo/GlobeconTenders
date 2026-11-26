@@ -114,7 +114,11 @@ export function LoginForm({
             Password
           </Label>
           <Link
-            href="/login/forgot-password"
+            href={
+              workspace.trim()
+                ? `/login/forgot-password?workspace=${encodeURIComponent(workspace.trim().toLowerCase())}`
+                : "/login/forgot-password"
+            }
             className="text-xs text-slate-400 transition-colors hover:text-slate-200"
           >
             Forgot password?

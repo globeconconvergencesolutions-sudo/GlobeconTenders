@@ -13,6 +13,7 @@ import {
   Loader2,
   Palette,
   ShieldCheck,
+  SlidersHorizontal,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -274,6 +275,14 @@ export function SettingsHub({ canManageSettings }: HubProps) {
                     </div>
                   ) : null
                 }
+              />
+
+              <HubCard
+                href="/settings/matching"
+                icon={SlidersHorizontal}
+                iconClass="bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300"
+                title="Matching"
+                description="Choose starter service lines and decide which notices reach Live."
               />
 
               <HubCard

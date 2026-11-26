@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "@/lib/api/friendly-error";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -6,6 +7,9 @@ import {
   listOrganizationsForPlatform,
 } from "@/lib/platform/orgs";
 import { requirePlatformAdmin } from "@/lib/auth/session";
+import { isStarterPackId } from "@/lib/catalog/starter-packs";
+import { sendWelcomeTeamEmail } from "@/lib/email/team-notifications";
+import { buildOrgLoginUrl } from "@/lib/platform/login-url";
 
 const createSchema = z.object({
   name: z.string().min(2).max(120),
@@ -18,6 +22,10 @@ const createSchema = z.object({
   adminName: z.string().min(2).max(120),
   adminEmail: z.string().email(),
   adminPassword: z.string().min(8).max(128),
+  starterPackIds: z
+    .array(z.string().refine(isStarterPackId, "Unknown starter pack"))
+    .max(12)
+    .optional(),
 });
 
 export async function GET() {
@@ -43,20 +51,43 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    await requirePlatformAdmin();
+    const platformAdmin = await requirePlatformAdmin();
     const payload = createSchema.parse(await request.json());
     const result = await createOrganization(payload);
+
+    // New admins get a branded welcome email with their workspace link and
+    // temporary password. Existing users already know their password.
+    let welcomeEmail: { sent: boolean; error?: string } | null = null;
+    if (result.isNewUser) {
+      welcomeEmail = await sendWelcomeTeamEmail({
+        to: result.admin.email,
+        name: result.admin.name,
+        temporaryPassword: payload.adminPassword,
+        role: "super_admin",
+        invitedBy: platformAdmin.name,
+        orgId: result.org.id,
+      });
+    }
 
     return NextResponse.json(
       {
         organization: result.org,
         admin: result.admin,
+        loginUrl: buildOrgLoginUrl(result.org.slug),
+        welcomeEmail,
       },
       { status: 201 },
     );
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: error.flatten() }, { status: 400 });
+      return NextResponse.json(
+        {
+          error: "Some details need fixing. Check the form and try again.",
+          code: "VALIDATION_ERROR",
+          details: error.flatten(),
+        },
+        { status: 400 },
+      );
     }
     if (error instanceof Error && error.message === "SLUG_TAKEN") {
       return NextResponse.json({ error: "Organization slug already exists" }, { status: 409 });
@@ -83,7 +114,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Create failed" },
+      { error: publicErrorMessage(error, "Create failed") },
       { status: 500 },
     );
   }

@@ -1,3 +1,4 @@
+import { isTechnicalMessage, logServerError } from "@/lib/api/friendly-error";
 import {
   getAlertUsers,
   getClosingSoonAlerts,
@@ -150,6 +151,7 @@ async function sendUserDigest(
       subject: message.subject,
       html: message.html,
       text: message.text,
+      fromName: orgPresentation.emailHeaderLabel,
     });
 
     await Promise.all([
@@ -190,7 +192,8 @@ async function sendUserDigest(
       newCount: options.resend ? liveTenders.length : uniqueNew.length,
     };
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Digest failed";
+    logServerError(`alerts.digest:user${user.id}`, error);
+    const message = digestFailureMessage(error);
     await logDigestResult({
       orgId: user.orgId,
       userId: user.id,
@@ -288,6 +291,7 @@ export async function sendTestAlertEmail(input: {
     subject: message.subject,
     html: message.html,
     text: message.text,
+    fromName: orgPresentation?.emailHeaderLabel,
   });
 }
 
@@ -306,4 +310,22 @@ export async function triggerManualAlertSend(
     orgId,
     resend: options.resend === true,
   });
+}
+
+/** Readable reason for a failed digest; SMTP/runtime detail stays in the log. */
+function digestFailureMessage(error: unknown): string {
+  const raw = error instanceof Error ? error.message : "";
+  if (/invalid login|auth|535|534/i.test(raw)) {
+    return "The mail account rejected the login. Check the sending email settings.";
+  }
+  if (/daily (user )?sending quota|limit exceeded|550 5\.4\.5|421/i.test(raw)) {
+    return "The mail account hit its sending limit. Emails will resume once it resets.";
+  }
+  if (/recipient|mailbox|550|553|address/i.test(raw)) {
+    return "This recipient's address was rejected by their mail server.";
+  }
+  if (!raw || isTechnicalMessage(raw)) {
+    return "The email couldn't be sent. We'll try again on the next digest.";
+  }
+  return raw;
 }

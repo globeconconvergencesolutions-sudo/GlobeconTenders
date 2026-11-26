@@ -1,5 +1,7 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error";
+import { isTechnicalMessage } from "@/lib/api/friendly-error";
 import { useCallback, useEffect, useState } from "react";
 import {
   Bell,
@@ -90,7 +92,7 @@ export function NotificationSettings({
       setOrgIncluded(data.orgIncluded !== false);
       setWorkspaceAlertsEnabled(data.workspaceAlertsEnabled !== false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load settings");
+      setError(clientErrorMessage(err, "Failed to load settings"));
     } finally {
       setLoading(false);
     }
@@ -118,7 +120,7 @@ export function NotificationSettings({
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save");
+      setError(clientErrorMessage(err, "Failed to save"));
     } finally {
       setSaving(false);
     }
@@ -152,7 +154,7 @@ export function NotificationSettings({
       void loadPrefs();
     } catch (err) {
       setTestFailed(true);
-      setError(err instanceof Error ? err.message : "Test email failed");
+      setError(clientErrorMessage(err, "Test email failed"));
     } finally {
       setTesting(false);
     }
@@ -479,7 +481,11 @@ export function NotificationSettings({
                     {row.closingCount} closing · {row.highMatchCount} high match
                   </p>
                   {row.errorMessage && (
-                    <p className="mt-1 max-w-xs text-red-600">{row.errorMessage}</p>
+                    <p className="mt-1 max-w-xs text-red-600">
+                      {isTechnicalMessage(row.errorMessage)
+                        ? "This email couldn't be sent."
+                        : row.errorMessage}
+                    </p>
                   )}
                 </div>
               </div>

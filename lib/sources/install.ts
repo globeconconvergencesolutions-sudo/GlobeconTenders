@@ -6,6 +6,7 @@ import {
   SOURCE_CATALOG,
   type CatalogSource,
 } from "@/lib/catalog/source-catalog";
+import { friendlyErrorMessage, logServerError } from "@/lib/api/friendly-error";
 import { getDb } from "@/lib/db";
 import { sources } from "@/lib/db/schema";
 import { assertCanAddSource, PlanLimitError } from "@/lib/platform/limits";
@@ -23,6 +24,8 @@ export type InstallResult = {
     errors: string[];
   };
   error?: string;
+  /** True when the org's plan source limit stopped this install. */
+  limitReached?: boolean;
 };
 
 export async function getInstalledCatalogSlugs(
@@ -107,6 +110,15 @@ export async function installCatalogSource(
       try {
         syncResult = await syncSource(created.id);
       } catch (error) {
+        logServerError(`sources.install.sync:${catalogId}:org${orgId}`, error);
+        const message = friendlyErrorMessage(error, "sync");
+        await db
+          .update(sources)
+          .set({ lastSyncStatus: "partial", lastSyncError: message })
+          .where(eq(sources.id, created.id))
+          .catch((updateError) =>
+            logServerError("sources.install.sync-status", updateError),
+          );
         syncResult = {
           sourceId: created.id,
           sourceName: created.name,
@@ -114,9 +126,7 @@ export async function installCatalogSource(
           updated: 0,
           unchanged: 0,
           irrelevant: 0,
-          errors: [
-            error instanceof Error ? error.message : "Initial sync failed",
-          ],
+          errors: [message],
         };
       }
     }
@@ -139,42 +149,73 @@ export async function installCatalogSource(
       return {
         catalogId,
         status: "failed",
+        sourceName: source.name,
         error: error.message,
+        limitReached: true,
       };
     }
+    logServerError(`sources.install:${catalogId}:org${orgId}`, error);
     return {
       catalogId,
       status: "failed",
-      error: error instanceof Error ? error.message : "Install failed",
+      sourceName: source.name,
+      error: friendlyErrorMessage(error, "install-source"),
     };
   }
+}
+
+async function installMany(
+  sources: CatalogSource[],
+  orgId: number,
+  userId: number | undefined,
+  options: { sync?: boolean },
+): Promise<InstallResult[]> {
+  const results: InstallResult[] = [];
+  let limitMessage: string | null = null;
+
+  for (const source of sources) {
+    if (limitMessage) {
+      // Stop at the plan limit and say so, rather than failing each one.
+      results.push({
+        catalogId: source.id,
+        status: "skipped",
+        sourceName: source.name,
+        error: limitMessage,
+        limitReached: true,
+      });
+      continue;
+    }
+    const result = await installCatalogSource(source.id, orgId, userId, options);
+    if (result.status === "failed" && result.limitReached) {
+      limitMessage = result.error ?? "Your plan's source limit is reached.";
+      results.push({ ...result, status: "skipped" });
+      continue;
+    }
+    results.push(result);
+  }
+
+  return results;
 }
 
 export async function installFeaturedCatalogSources(
   orgId: number,
   userId?: number,
+  options: { sync?: boolean } = { sync: true },
 ): Promise<InstallResult[]> {
-  const featured = SOURCE_CATALOG.filter((source) => source.featured);
-  const results: InstallResult[] = [];
-
-  for (const source of featured) {
-    results.push(await installCatalogSource(source.id, orgId, userId));
-  }
-
-  return results;
+  return installMany(
+    SOURCE_CATALOG.filter((source) => source.featured),
+    orgId,
+    userId,
+    options,
+  );
 }
 
 export async function installAllCatalogSources(
   orgId: number,
   userId?: number,
+  options: { sync?: boolean } = { sync: true },
 ): Promise<InstallResult[]> {
-  const results: InstallResult[] = [];
-
-  for (const source of SOURCE_CATALOG) {
-    results.push(await installCatalogSource(source.id, orgId, userId));
-  }
-
-  return results;
+  return installMany(SOURCE_CATALOG, orgId, userId, options);
 }
 
 export function customSourceSlug(name: string): string {

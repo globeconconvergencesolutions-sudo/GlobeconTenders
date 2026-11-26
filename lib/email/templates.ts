@@ -34,7 +34,7 @@ export type DigestEmailInput = {
 };
 
 const DEFAULT_PRESENTATION: EmailOrgPresentation = {
-  displayName: "Globecon",
+  displayName: "Tender Watch",
   productTagline: DEFAULT_PROCUREMENT_LEXICON.productTagline,
   primaryColor: "#2563eb",
   accentColor: "#1d4ed8",
@@ -42,7 +42,7 @@ const DEFAULT_PRESENTATION: EmailOrgPresentation = {
   coverUrl: null,
   fallbackLogoUrl: "/brand/logo-sidebar.png",
   lexicon: DEFAULT_PROCUREMENT_LEXICON,
-  emailHeaderLabel: "Globecon Tender Watch",
+  emailHeaderLabel: "Tender Watch",
 };
 
 function escapeHtml(value: string): string {

@@ -24,7 +24,12 @@ export function ForgotPasswordForm() {
       const response = await fetch("/api/auth/forgot-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          workspace:
+            new URLSearchParams(window.location.search).get("workspace") ??
+            undefined,
+        }),
       });
       const data = await response.json();
 

@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "@/lib/api/friendly-error";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -70,7 +71,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error:
-          error instanceof Error ? error.message : "Manual email send failed",
+          publicErrorMessage(error, "Manual email send failed"),
       },
       { status: 500 },
     );

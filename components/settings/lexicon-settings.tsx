@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error";
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Languages, Loader2, RotateCcw } from "lucide-react";
 
@@ -94,7 +95,7 @@ export function LexiconSettings() {
       }
       setLexicon(payload.lexicon);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load");
+      setError(clientErrorMessage(err, "Failed to load"));
     } finally {
       setLoading(false);
     }
@@ -123,7 +124,7 @@ export function LexiconSettings() {
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save");
+      setError(clientErrorMessage(err, "Failed to save"));
     } finally {
       setSaving(false);
     }

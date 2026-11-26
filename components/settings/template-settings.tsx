@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error";
 import { useCallback, useEffect, useState } from "react";
 import {
   CheckCircle2,
@@ -90,7 +91,7 @@ export function TemplateSettings() {
       }
       setData(payload);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load");
+      setError(clientErrorMessage(err, "Failed to load"));
     } finally {
       setLoading(false);
     }
@@ -118,7 +119,7 @@ export function TemplateSettings() {
       setTimeout(() => setSaved(false), 2500);
       window.location.reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to reapply");
+      setError(clientErrorMessage(err, "Failed to reapply"));
     } finally {
       setApplying(null);
     }
@@ -147,7 +148,7 @@ export function TemplateSettings() {
       );
       window.location.reload();
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Switch failed";
+      const message = clientErrorMessage(err, "Switch failed");
       setError(message);
       showErrorToast(message);
     } finally {

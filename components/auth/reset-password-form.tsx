@@ -80,7 +80,14 @@ export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
 
       setSuccess(true);
       setTimeout(() => {
-        router.push("/login");
+        const workspace = new URLSearchParams(window.location.search).get(
+          "workspace",
+        );
+        router.push(
+          workspace
+            ? `/login?workspace=${encodeURIComponent(workspace)}`
+            : "/login",
+        );
       }, 2000);
     } catch {
       setError("Something went wrong. Check your connection and try again.");

@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "@/lib/api/friendly-error";
 import { NextResponse } from "next/server";
 
 import { hasPermission } from "@/lib/auth/permissions";
@@ -83,7 +84,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Export is disabled for this workspace" }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Export failed" },
+      { error: publicErrorMessage(error, "Export failed") },
       { status: 500 },
     );
   }

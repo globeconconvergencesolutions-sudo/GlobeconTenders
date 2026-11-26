@@ -12,7 +12,7 @@ import {
 import { RoleScopePreview } from "@/components/admin/role-access-guide";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ApiErrorAlert } from "@/components/ui/api-error-alert";
-import { readApiError, type ParsedClientError } from "@/lib/api/client-error";
+import { readApiError, type ParsedClientError, clientErrorMessage } from "@/lib/api/client-error";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -103,7 +103,7 @@ export function UsersManagement({
       }
       setUsers(data.users ?? []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load users");
+      setError(clientErrorMessage(err, "Failed to load users"));
     } finally {
       setLoading(false);
     }
@@ -197,7 +197,7 @@ export function UsersManagement({
         showSuccess(`${data.user.name} role updated to ${ROLE_LABELS[patch.role]}`);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Update failed");
+      setError(clientErrorMessage(err, "Update failed"));
       await loadUsers();
     } finally {
       setUpdatingId(null);
@@ -226,7 +226,7 @@ export function UsersManagement({
             : "";
       showSuccess(`${removeTarget.name} was removed from the team${emailNote}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Remove failed");
+      setError(clientErrorMessage(err, "Remove failed"));
     } finally {
       setRemoving(false);
     }

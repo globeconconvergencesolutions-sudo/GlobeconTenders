@@ -10,6 +10,8 @@ import {
   workspaceSettings,
   type UserRole,
 } from "@/lib/db/schema";
+import { logServerError } from "@/lib/api/friendly-error";
+import { getStarterPack } from "@/lib/catalog/starter-packs";
 import { planLimitsFor, TRIAL_DURATION_MS } from "@/lib/platform/plans";
 import { isReservedOrgSlug, isValidOrgSlug } from "@/lib/tenant/resolution";
 import { applyTemplateToOrg } from "@/lib/templates/apply";
@@ -24,6 +26,8 @@ export type CreateOrganizationInput = {
   adminRole?: UserRole;
   /** When true, applies trial plan limits (self-serve signup). */
   selfServe?: boolean;
+  /** Kinds of work the client bids for; seeds their starting service lines. */
+  starterPackIds?: string[];
 };
 
 export async function listOrganizationsForPlatform() {
@@ -105,19 +109,63 @@ export async function createOrganization(input: CreateOrganizationInput) {
     })
     .returning();
 
+  try {
+    return await finishOrganizationSetup(org, input, {
+      email,
+      adminRole,
+      existingUser,
+    });
+  } catch (error) {
+    // Do not leave a half-built workspace behind (memberships, settings and
+    // catalog rows all cascade from the org).
+    logServerError("orgs.create:" + slug, error);
+    await db
+      .delete(organizations)
+      .where(eq(organizations.id, org.id))
+      .catch((cleanupError) =>
+        logServerError("orgs.create.cleanup:" + slug, cleanupError),
+      );
+    throw error;
+  }
+}
+
+async function finishOrganizationSetup(
+  org: typeof organizations.$inferSelect,
+  input: CreateOrganizationInput,
+  context: {
+    email: string;
+    adminRole: UserRole;
+    existingUser: { id: number; name: string } | undefined;
+  },
+) {
+  const db = getDb();
+  if (!db) throw new Error("Database not configured");
+  const { email, adminRole, existingUser } = context;
+
+  const packIds = (input.starterPackIds ?? []).filter((id) =>
+    getStarterPack(id),
+  );
+  const requireTechSignal =
+    packIds.length > 0 &&
+    packIds.every((id) => getStarterPack(id)?.techFocused);
+
   await db.insert(workspaceSettings).values({
     orgId: org.id,
     organizationName: input.name.trim(),
     notifications: DEFAULT_WORKSPACE_SETTINGS.notifications,
     branding: {},
     catalog: DEFAULT_WORKSPACE_SETTINGS.catalog,
-    relevance: DEFAULT_WORKSPACE_SETTINGS.relevance,
+    relevance: {
+      ...DEFAULT_WORKSPACE_SETTINGS.relevance,
+      requireTechSignal,
+    },
   });
 
   await applyTemplateToOrg({
     orgId: org.id,
     templateId: input.templateId ?? "procurement",
     organizationName: input.name.trim(),
+    starterPackIds: packIds,
   });
 
   if (existingUser) {
@@ -134,6 +182,7 @@ export async function createOrganization(input: CreateOrganizationInput) {
         email,
         name: existingUser.name,
       },
+      isNewUser: false,
     };
   }
 
@@ -165,7 +214,7 @@ export async function createOrganization(input: CreateOrganizationInput) {
     passwordHash,
   });
 
-  return { org, admin };
+  return { org, admin, isNewUser: true };
 }
 
 export { buildOrgLoginUrl } from "@/lib/platform/login-url";

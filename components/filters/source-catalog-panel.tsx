@@ -2,17 +2,21 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
   ExternalLink,
   Globe2,
   Loader2,
   Plus,
+  RotateCcw,
   Sparkles,
   Zap,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { clientErrorMessage, readApiError } from "@/lib/api/client-error";
 import type { CatalogSource } from "@/lib/catalog/source-catalog";
+import { showErrorToast, showSuccessToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 type CatalogResponse = {
@@ -23,14 +27,18 @@ type CatalogResponse = {
 type InstallResult = {
   catalogId: string;
   status: "installed" | "exists" | "skipped" | "failed";
+  sourceId?: number;
   sourceName?: string;
   sync?: { inserted: number; updated: number; errors: string[] };
   error?: string;
+  limitReached?: boolean;
 };
 
 type SourceCatalogPanelProps = {
   onInstalled: () => void;
 };
+
+type CardNotice = { tone: "error" | "warning"; message: string };
 
 const regionFilters = ["All", "Kenya", "Africa", "Global"] as const;
 
@@ -64,22 +72,37 @@ export function SourceCatalogPanel({ onInstalled }: SourceCatalogPanelProps) {
     useState<(typeof regionFilters)[number]>("All");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState("Adding…");
+  const [bulkProgress, setBulkProgress] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Problems are shown on the card the user clicked, not at the top. */
+  const [cardNotices, setCardNotices] = useState<Record<string, CardNotice>>(
+    {},
+  );
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const response = await fetch("/api/sources/catalog");
-      const data = (await response.json()) as CatalogResponse & {
-        error?: string;
-      };
-      if (!response.ok) throw new Error(data.error ?? "Failed to load catalog");
+      if (!response.ok) {
+        const parsed = await readApiError(
+          response,
+          "We couldn't load the source catalog. Refresh to try again.",
+        );
+        throw new Error(parsed.message);
+      }
+      const data = (await response.json()) as CatalogResponse;
       setCatalog(data.catalog);
       setInstalledIds(new Set(data.installedIds));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load catalog");
+      setError(
+        clientErrorMessage(
+          err,
+          "We couldn't load the source catalog. Refresh to try again.",
+        ),
+      );
     } finally {
       setLoading(false);
     }
@@ -102,75 +125,231 @@ export function SourceCatalogPanel({ onInstalled }: SourceCatalogPanelProps) {
     (source) => source.syncSupported && installedIds.has(source.id),
   ).length;
 
+  function setCardNotice(catalogId: string, notice: CardNotice | null) {
+    setCardNotices((current) => {
+      const next = { ...current };
+      if (notice) next[catalogId] = notice;
+      else delete next[catalogId];
+      return next;
+    });
+  }
+
+  /**
+   * Pull notices for one newly added source. Runs as its own request (like the
+   * dashboard Sync button) so a slow portal never hits the gateway timeout.
+   */
+  async function firstSync(
+    sourceId: number,
+  ): Promise<{ inserted: number; updated: number; errors: string[] }> {
+    try {
+      const response = await fetch("/api/sync", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sourceId, notify: false }),
+      });
+      if (response.status === 504) {
+        return {
+          inserted: 0,
+          updated: 0,
+          errors: [
+            "The portal took too long to answer. Use Sync on the dashboard to try again.",
+          ],
+        };
+      }
+      if (!response.ok) {
+        const parsed = await readApiError(
+          response,
+          "The first sync didn't finish. Use Sync on the dashboard to try again.",
+        );
+        return { inserted: 0, updated: 0, errors: [parsed.message] };
+      }
+      const data = (await response.json()) as {
+        results?: Array<{ inserted: number; updated: number; errors: string[] }>;
+      };
+      const result = data.results?.[0];
+      return result ?? { inserted: 0, updated: 0, errors: [] };
+    } catch (err) {
+      return {
+        inserted: 0,
+        updated: 0,
+        errors: [
+          clientErrorMessage(
+            err,
+            "The first sync didn't finish. Use Sync on the dashboard to try again.",
+          ),
+        ],
+      };
+    }
+  }
+
   async function installOne(catalogId: string) {
+    const name =
+      catalog.find((source) => source.id === catalogId)?.name ?? "this source";
+    const fallback = `We couldn't add ${name} just now. Please try again.`;
     setBusyId(catalogId);
+    setBusyLabel("Adding…");
     setFeedback(null);
     setError(null);
+    setCardNotice(catalogId, null);
     try {
       const response = await fetch("/api/sources/install", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ catalogId }),
+        body: JSON.stringify({ catalogId, sync: false }),
       });
-      const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.error ?? "Install failed");
+        throw new Error((await readApiError(response, fallback)).message);
+      }
+      const data = (await response.json()) as { result: InstallResult };
+      const result = data.result;
+
+      if (result.status === "installed" && result.sourceId) {
+        setInstalledIds((current) => new Set(current).add(catalogId));
+        setBusyLabel("Fetching notices…");
+        result.sync = await firstSync(result.sourceId);
       }
 
-      const result = data.result as InstallResult;
       if (result.status === "installed") {
         const count = result.sync?.inserted ?? 0;
-        setFeedback(
-          `${result.sourceName} added${count ? ` — ${count} tenders synced` : ""}`,
-        );
+        const syncProblem = result.sync?.errors?.[0];
+        if (syncProblem) {
+          setCardNotice(catalogId, {
+            tone: "warning",
+            message: `Added. The first sync didn't finish: ${syncProblem}`,
+          });
+          showSuccessToast(`${result.sourceName} added`);
+        } else {
+          const message = count
+            ? `${result.sourceName} added — ${count} notices pulled in`
+            : `${result.sourceName} added — no new notices right now`;
+          setFeedback(message);
+          showSuccessToast(message);
+        }
       } else if (result.status === "exists") {
         setFeedback(`${result.sourceName} is already in your sidebar`);
       } else if (result.status === "skipped") {
-        setFeedback(result.error ?? "Source skipped");
+        setFeedback(result.error ?? `${name} was skipped`);
       } else {
-        throw new Error(result.error ?? "Install failed");
+        throw new Error(result.error ?? fallback);
       }
 
       await loadCatalog();
       onInstalled();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Install failed");
+      const message = clientErrorMessage(err, fallback);
+      setCardNotice(catalogId, { tone: "error", message });
+      showErrorToast(message);
     } finally {
       setBusyId(null);
     }
   }
 
   async function installFeatured() {
+    const fallback =
+      "We couldn't add the featured sources just now. Please try again.";
     setBulkBusy(true);
+    setBulkProgress("Adding sources…");
     setFeedback(null);
     setError(null);
+    setCardNotices({});
     try {
       const response = await fetch("/api/sources/install", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ featured: true }),
+        body: JSON.stringify({ featured: true, sync: false }),
       });
-      const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.error ?? "Bulk install failed");
+        throw new Error((await readApiError(response, fallback)).message);
+      }
+      const data = (await response.json()) as { results: InstallResult[] };
+      const results = data.results;
+
+      const installed = results.filter((r) => r.status === "installed");
+      const existing = results.filter((r) => r.status === "exists");
+      const failed = results.filter((r) => r.status === "failed");
+      const skippedForLimit = results.filter(
+        (r) => r.status === "skipped" && r.limitReached && r.error,
+      );
+
+      setInstalledIds((current) => {
+        const next = new Set(current);
+        for (const result of installed) next.add(result.catalogId);
+        return next;
+      });
+
+      // Fetch notices one source at a time so each gets its own time budget.
+      for (let index = 0; index < installed.length; index += 1) {
+        const result = installed[index];
+        if (!result.sourceId) continue;
+        setBulkProgress(
+          `Fetching notices ${index + 1} of ${installed.length}: ${result.sourceName ?? "source"}…`,
+        );
+        result.sync = await firstSync(result.sourceId);
       }
 
-      const results = data.results as InstallResult[];
-      const installed = results.filter((r) => r.status === "installed").length;
-      const existing = results.filter((r) => r.status === "exists").length;
-      setFeedback(
-        `Featured sources ready — ${installed} added, ${existing} already installed`,
+      const notices: Record<string, CardNotice> = {};
+      for (const result of failed) {
+        notices[result.catalogId] = {
+          tone: "error",
+          message: result.error ?? "We couldn't add this source just now.",
+        };
+      }
+      for (const result of skippedForLimit) {
+        notices[result.catalogId] = {
+          tone: "warning",
+          message: result.error!,
+        };
+      }
+      for (const result of installed) {
+        const syncProblem = result.sync?.errors?.[0];
+        if (syncProblem) {
+          notices[result.catalogId] = {
+            tone: "warning",
+            message: `Added. The first sync didn't finish: ${syncProblem}`,
+          };
+        }
+      }
+      setCardNotices(notices);
+
+      const pulled = installed.reduce(
+        (sum, result) => sum + (result.sync?.inserted ?? 0),
+        0,
       );
+      const parts = [`${installed.length} added`];
+      if (pulled) parts.push(`${pulled} notices pulled in`);
+      if (existing.length) parts.push(`${existing.length} already added`);
+      if (failed.length) parts.push(`${failed.length} couldn't be added`);
+      if (skippedForLimit.length) {
+        parts.push(`${skippedForLimit.length} not added (plan limit)`);
+      }
+      const summary = `Featured sources: ${parts.join(", ")}`;
+
+      if (failed.length) {
+        setError(`${summary}. Each card below says what happened.`);
+        showErrorToast(summary);
+      } else if (skippedForLimit.length) {
+        setError(
+          `${summary}. ${skippedForLimit[0].error} The cards below show which ones.`,
+        );
+        showSuccessToast(summary);
+      } else {
+        setFeedback(summary);
+        showSuccessToast(summary);
+      }
       await loadCatalog();
       onInstalled();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Bulk install failed");
+      const message = clientErrorMessage(err, fallback);
+      setError(message);
+      showErrorToast(message);
     } finally {
       setBulkBusy(false);
+      setBulkProgress(null);
     }
   }
 
-  if (loading) {
+  if (loading && catalog.length === 0) {
     return (
       <div className="flex items-center justify-center py-16 text-muted-foreground">
         <Loader2 className="h-5 w-5 animate-spin" />
@@ -192,7 +371,8 @@ export function SourceCatalogPanel({ onInstalled }: SourceCatalogPanelProps) {
             </h3>
             <p className="mt-1 max-w-xl text-sm text-muted-foreground">
               Add the portals teams ask for most — World Bank, Kenya PPIP,
-              Tender Yetu, AfDB, UNDP — with live URLs on every tender card.
+              Tender Yetu, AfDB, UNDP. Each one pulls notices in straight away,
+              with a link back to the original notice.
             </p>
             <p className="mt-2 text-xs font-medium text-blue-700/80 dark:text-blue-200/80">
               {installedLiveCount} of {liveCount} live sources in your sidebar
@@ -200,7 +380,7 @@ export function SourceCatalogPanel({ onInstalled }: SourceCatalogPanelProps) {
           </div>
           <Button
             className="shrink-0 bg-blue-600 hover:bg-blue-700"
-            disabled={bulkBusy}
+            disabled={bulkBusy || busyId !== null}
             onClick={installFeatured}
           >
             {bulkBusy ? (
@@ -208,9 +388,19 @@ export function SourceCatalogPanel({ onInstalled }: SourceCatalogPanelProps) {
             ) : (
               <Zap className="h-4 w-4" />
             )}
-            Add all featured
+            {bulkBusy ? "Adding sources…" : "Add all featured"}
           </Button>
         </div>
+        {bulkBusy && (
+          <p
+            role="status"
+            className="mt-3 flex items-center gap-2 text-xs text-muted-foreground"
+          >
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            {bulkProgress ?? "Working…"} Each portal is fetched in turn, so
+            this can take a minute.
+          </p>
+        )}
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -232,25 +422,49 @@ export function SourceCatalogPanel({ onInstalled }: SourceCatalogPanelProps) {
       </div>
 
       {feedback && (
-        <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-100">
-          {feedback}
+        <p
+          role="status"
+          className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-100"
+        >
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{feedback}</span>
         </p>
       )}
       {error && (
-        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200">
-          {error}
-        </p>
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span className="flex-1">{error}</span>
+          {catalog.length === 0 && (
+            <button
+              type="button"
+              onClick={loadCatalog}
+              className="inline-flex items-center gap-1 text-xs font-medium underline-offset-2 hover:underline"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Retry
+            </button>
+          )}
+        </div>
       )}
 
       <div className="grid gap-3 sm:grid-cols-2">
         {filtered.map((source) => {
           const installed = installedIds.has(source.id);
           const isBusy = busyId === source.id;
+          const notice = cardNotices[source.id];
 
           return (
             <div
               key={source.id}
-              className="group relative overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-all hover:border-slate-300 hover:shadow-md dark:border-border dark:bg-card"
+              className={cn(
+                "group relative overflow-hidden rounded-xl border bg-white p-4 shadow-sm transition-all hover:shadow-md dark:bg-card",
+                notice?.tone === "error"
+                  ? "border-red-200 dark:border-red-900/60"
+                  : "border-slate-200 hover:border-slate-300 dark:border-border",
+              )}
             >
               <div
                 className="absolute inset-x-0 top-0 h-1"
@@ -301,15 +515,21 @@ export function SourceCatalogPanel({ onInstalled }: SourceCatalogPanelProps) {
                     size="sm"
                     variant="outline"
                     className="shrink-0"
-                    disabled={isBusy}
+                    disabled={isBusy || bulkBusy}
                     onClick={() => installOne(source.id)}
                   >
                     {isBusy ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : notice?.tone === "error" ? (
+                      <RotateCcw className="h-4 w-4" />
                     ) : (
                       <Plus className="h-4 w-4" />
                     )}
-                    Add & sync
+                    {isBusy
+                      ? busyLabel
+                      : notice?.tone === "error"
+                        ? "Try again"
+                        : "Add & sync"}
                   </Button>
                 ) : (
                   <Button
@@ -329,6 +549,20 @@ export function SourceCatalogPanel({ onInstalled }: SourceCatalogPanelProps) {
                   </Button>
                 )}
               </div>
+              {notice && (
+                <p
+                  role={notice.tone === "error" ? "alert" : "status"}
+                  className={cn(
+                    "mt-3 flex items-start gap-1.5 rounded-md px-2.5 py-2 text-xs leading-relaxed",
+                    notice.tone === "error"
+                      ? "bg-red-50 text-red-800 dark:bg-red-950/30 dark:text-red-200"
+                      : "bg-amber-50 text-amber-900 dark:bg-amber-950/30 dark:text-amber-100",
+                  )}
+                >
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{notice.message}</span>
+                </p>
+              )}
             </div>
           );
         })}

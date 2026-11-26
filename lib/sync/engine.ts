@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull, like } from "drizzle-orm";
 
+import { friendlyErrorMessage, logServerError } from "@/lib/api/friendly-error";
 import { getDb } from "@/lib/db";
 import {
   countries,
@@ -17,6 +18,7 @@ import {
 import { getWorkspaceSettings } from "@/lib/settings/workspace";
 import { fetchAfdbProcurementTenders } from "@/lib/sync/afdb-procurement";
 import { fetchDocumentSourceTenders } from "@/lib/sync/document";
+import { sharedFetch } from "@/lib/sync/fetch-cache";
 import { fetchGenericRssTenders } from "@/lib/sync/generic-rss";
 import { fetchKenyaPpipTenders } from "@/lib/sync/kenya-ppip";
 import { fetchTenderYetuTenders } from "@/lib/sync/tender-yetu";
@@ -65,6 +67,21 @@ async function fetchItemsForAdapter(
   adapter: Source["adapter"],
   source: Source,
 ): Promise<SyncTenderItem[]> {
+  // Uploaded documents belong to one org; everything else is a public portal
+  // that several orgs may sync, so the raw fetch is shared for a few minutes.
+  if (adapter === "document") return fetchDocumentSourceTenders(source);
+  const items = await sharedFetch(
+    `${adapter}|${source.url ?? ""}|${adapter === "generic-rss" ? source.name : ""}`,
+    () => fetchUncachedItems(adapter, source),
+  );
+  // Callers may annotate items; never hand out the cached objects themselves.
+  return items.map((item) => ({ ...item }));
+}
+
+async function fetchUncachedItems(
+  adapter: Source["adapter"],
+  source: Source,
+): Promise<SyncTenderItem[]> {
   switch (adapter) {
     case "world-bank":
       return fetchWorldBankTenders();
@@ -104,7 +121,7 @@ export async function syncSource(sourceId: number): Promise<SyncResult> {
   }
 
   const workspace = await getWorkspaceSettings(source.orgId);
-  const minMatchScore = workspace.relevance.minMatchScore;
+  const { minMatchScore, requireTechSignal } = workspace.relevance;
 
   const [allRegions, allCountries, allServiceLines] = await Promise.all([
     db.select().from(regions).where(eq(regions.orgId, source.orgId)),
@@ -204,6 +221,7 @@ export async function syncSource(sourceId: number): Promise<SyncResult> {
   let unchanged = 0;
   let irrelevant = 0;
   const errors: string[] = [];
+  let itemFailures = 0;
   const seen = new Set<string>();
   const translationBudget = { remaining: 8 };
   const creates: Array<typeof tenders.$inferInsert & { matchSignature: string }> = [];
@@ -253,6 +271,7 @@ export async function syncSource(sourceId: number): Promise<SyncResult> {
           descriptionEn: reading.descriptionEn,
         }),
         allServiceLines,
+        { requireTechSignal },
       );
       const listing = applyRelevanceGate(
         baseListing,
@@ -352,9 +371,11 @@ export async function syncSource(sourceId: number): Promise<SyncResult> {
       );
       updated += 1;
     } catch (error) {
-      errors.push(
-        `${item.referenceId}: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
+      logServerError(`sync.item:${source.id}:${item.referenceId}`, error);
+      itemFailures += 1;
+      if (errors.length === 0) {
+        errors.push(friendlyErrorMessage(error, "sync"));
+      }
     }
   }
 
@@ -392,12 +413,16 @@ export async function syncSource(sourceId: number): Promise<SyncResult> {
     }
   }
 
+  if (itemFailures > 1) {
+    errors[0] = `${itemFailures} notices couldn't be processed. ${errors[0]}`;
+  }
+
   await db
     .update(sources)
     .set({
       lastSyncedAt: new Date(),
       lastSyncStatus: errors.length ? "partial" : "success",
-      lastSyncError: errors.length ? errors.slice(0, 3).join("; ") : null,
+      lastSyncError: errors.length ? errors[0] : null,
     })
     .where(eq(sources.id, source.id));
 
@@ -455,7 +480,8 @@ export async function syncAllEnabledSources(
     try {
       results.push(await syncSource(source.id));
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Sync failed unexpectedly";
+      logServerError(`sync.source:${source.id}`, error);
+      const message = friendlyErrorMessage(error, "sync");
       await db
         .update(sources)
         .set({

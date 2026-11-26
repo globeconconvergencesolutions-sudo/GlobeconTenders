@@ -25,3 +25,33 @@ export async function getEmailOrgPresentation(
     emailHeaderLabel: `${branding.displayName} ${branding.productTagline}`,
   };
 }
+
+/** Brand + workspace id for account emails (welcome, reset, removal). */
+export async function getAccountEmailBrand(orgId: number): Promise<{
+  brand: import("@/lib/email/account-templates").AccountEmailBrand;
+  workspaceId: string;
+}> {
+  const [{ getDb }, { organizations }, { eq }] = await Promise.all([
+    import("@/lib/db"),
+    import("@/lib/db/schema"),
+    import("drizzle-orm"),
+  ]);
+  const presentation = await getEmailOrgPresentation(orgId);
+  const db = getDb();
+  const [org] = db
+    ? await db
+        .select({ slug: organizations.slug })
+        .from(organizations)
+        .where(eq(organizations.id, orgId))
+        .limit(1)
+    : [];
+
+  return {
+    brand: {
+      label: presentation.emailHeaderLabel,
+      orgName: presentation.displayName,
+      accentColor: presentation.primaryColor,
+    },
+    workspaceId: org?.slug ?? "",
+  };
+}

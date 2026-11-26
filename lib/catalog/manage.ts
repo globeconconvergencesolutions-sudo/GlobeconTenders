@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "@/lib/api/friendly-error";
 import { NextResponse } from "next/server";
 import { count, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -148,13 +149,20 @@ export async function handleSourcePatch(request: Request, context: RouteContext)
     return restoreSource(id);
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: error.flatten() }, { status: 400 });
+      return NextResponse.json(
+        {
+          error: "Some details need fixing. Check the form and try again.",
+          code: "VALIDATION_ERROR",
+          details: error.flatten(),
+        },
+        { status: 400 },
+      );
     }
     if (error instanceof Error && error.message === "UNAUTHORIZED") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to update source" },
+      { error: publicErrorMessage(error, "Failed to update source") },
       { status: 500 },
     );
   }
@@ -179,7 +187,7 @@ export async function handleSourceDelete(_request: Request, context: RouteContex
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to delete source" },
+      { error: publicErrorMessage(error, "Failed to delete source") },
       { status: 500 },
     );
   }
@@ -288,7 +296,14 @@ export async function handleServiceLinePatch(
     return restoreServiceLine(id);
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: error.flatten() }, { status: 400 });
+      return NextResponse.json(
+        {
+          error: "Some details need fixing. Check the form and try again.",
+          code: "VALIDATION_ERROR",
+          details: error.flatten(),
+        },
+        { status: 400 },
+      );
     }
     if (error instanceof Error && error.message === "UNAUTHORIZED") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -296,7 +311,7 @@ export async function handleServiceLinePatch(
     return NextResponse.json(
       {
         error:
-          error instanceof Error ? error.message : "Failed to update service line",
+          publicErrorMessage(error, "Failed to update service line"),
       },
       { status: 500 },
     );
@@ -327,7 +342,7 @@ export async function handleServiceLineDelete(
     return NextResponse.json(
       {
         error:
-          error instanceof Error ? error.message : "Failed to delete service line",
+          publicErrorMessage(error, "Failed to delete service line"),
       },
       { status: 500 },
     );

@@ -5,7 +5,6 @@ import type { SyncTenderItem } from "@/lib/sync/types";
 
 const FETCH_HEADERS = {
   Accept: "*/*",
-  "User-Agent": "GlobeconTenderWatch/2.0 (+https://globecon.com)",
 };
 
 function inferCategory(title: string, description?: string): string {
@@ -50,9 +49,12 @@ export async function fetchGenericRssTenders(
   feedUrl: string,
   projectLabel = "RSS Feed",
 ): Promise<SyncTenderItem[]> {
-  const response = await fetchRemote(feedUrl, {
-    headers: FETCH_HEADERS,
-  });
+  // Large feeds (UNDP global is ~600 KB) need longer than an API call.
+  const response = await fetchRemote(
+    feedUrl,
+    { headers: FETCH_HEADERS },
+    { timeoutMs: 30_000 },
+  );
 
   if (!response.ok) {
     throw portalStatusError("RSS feed", response.status);

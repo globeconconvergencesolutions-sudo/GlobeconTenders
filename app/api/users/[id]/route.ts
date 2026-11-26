@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "@/lib/api/friendly-error";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
@@ -127,6 +128,7 @@ export async function PATCH(request: Request, context: RouteContext) {
         to: target.email,
         name: target.name,
         actorName: actor.name,
+        orgId: actor.orgId,
       });
       emailSent = emailResult.sent;
       emailWarning = emailResult.error;
@@ -143,7 +145,14 @@ export async function PATCH(request: Request, context: RouteContext) {
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: error.flatten() }, { status: 400 });
+      return NextResponse.json(
+        {
+          error: "Some details need fixing. Check the form and try again.",
+          code: "VALIDATION_ERROR",
+          details: error.flatten(),
+        },
+        { status: 400 },
+      );
     }
     if (error instanceof Error && error.message === "UNAUTHORIZED") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -152,7 +161,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to update user" },
+      { error: publicErrorMessage(error, "Failed to update user") },
       { status: 500 },
     );
   }
@@ -198,6 +207,7 @@ export async function DELETE(_request: Request, context: RouteContext) {
       to: target.email,
       name: target.name,
       actorName: actor.name,
+      orgId: actor.orgId,
     });
 
     await deleteUserById(userId);
@@ -217,7 +227,7 @@ export async function DELETE(_request: Request, context: RouteContext) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to delete user" },
+      { error: publicErrorMessage(error, "Failed to delete user") },
       { status: 500 },
     );
   }

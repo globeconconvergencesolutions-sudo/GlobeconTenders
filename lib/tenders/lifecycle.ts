@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { getDb } from "@/lib/db";
 import {
-  DEFAULT_WORKSPACE_RELEVANCE,
+  normalizeRelevanceSettings,
   organizations,
   serviceLines,
   tenders,
@@ -570,10 +570,9 @@ export async function reconcileTenderRelevance(orgId?: number): Promise<{
       .where(eq(workspaceSettings.orgId, org.id))
       .limit(1);
 
-    const raw = Number(settingsRow?.relevance?.minMatchScore);
-    const minMatchScore = Number.isFinite(raw)
-      ? Math.min(100, Math.max(0, Math.round(raw)))
-      : DEFAULT_WORKSPACE_RELEVANCE.minMatchScore;
+    const { minMatchScore, requireTechSignal } = normalizeRelevanceSettings(
+      settingsRow?.relevance,
+    );
 
     const activeLines = await db
       .select()
@@ -596,6 +595,8 @@ export async function reconcileTenderRelevance(orgId?: number): Promise<{
         listingState: tenders.listingState,
         matchScore: tenders.matchScore,
         relevanceOverride: tenders.relevanceOverride,
+        relevanceReason: tenders.relevanceReason,
+        isClosed: tenders.isClosed,
       })
       .from(tenders)
       .where(
@@ -614,7 +615,9 @@ export async function reconcileTenderRelevance(orgId?: number): Promise<{
       );
 
     for (const row of rows) {
-      const scored = scoreOpportunity(matchHaystack(row), activeLines);
+      const scored = scoreOpportunity(matchHaystack(row), activeLines, {
+        requireTechSignal,
+      });
       const baseListing = resolveListingFields({
         deadline: row.deadline,
         sourceStatus: row.sourceStatus,
@@ -633,9 +636,11 @@ export async function reconcileTenderRelevance(orgId?: number): Promise<{
 
       const unchanged =
         listing.listingState === row.listingState &&
-        scored.rawTopScore === row.matchScore;
+        scored.rawTopScore === row.matchScore &&
+        listing.isClosed === row.isClosed &&
+        (listing.relevanceReason ?? null) === (row.relevanceReason ?? null);
 
-      if (unchanged && !listing.relevanceReason) {
+      if (unchanged) {
         continue;
       }
 

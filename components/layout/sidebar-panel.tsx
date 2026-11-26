@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import {
   BarChart3,
   Cloud,
+  KanbanSquare,
   FileText,
   Settings,
   User,
@@ -35,6 +36,9 @@ const navItemDefs = [
   },
   { href: "/profile", icon: User, key: "navProfile" as const, feature: null },
 ];
+
+/** Items without a lexicon key (labels are the same in every vertical). */
+const fixedNavItems = [{ href: "/pipeline", label: "Pipeline", icon: KanbanSquare }];
 
 const sidebarScrollClass =
   "overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-color:rgba(255,255,255,0.14)_transparent] [scrollbar-width:thin]";
@@ -115,6 +119,7 @@ export function SidebarPanel({
         ...item,
         label: t(item.key),
       })),
+    ...fixedNavItems,
     ...extraNavItems,
   ];
 

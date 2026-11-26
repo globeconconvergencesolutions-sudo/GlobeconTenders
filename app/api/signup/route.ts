@@ -3,6 +3,10 @@ import { z } from "zod";
 
 import { handleApiError } from "@/lib/api/errors";
 import { buildOrgLoginUrl, createOrganization } from "@/lib/platform/orgs";
+import {
+  isStarterPackId,
+  starterPackSummaries,
+} from "@/lib/catalog/starter-packs";
 import { listTemplateSummaries } from "@/lib/templates/load";
 import { isApexHost } from "@/lib/tenant/resolution";
 
@@ -17,6 +21,10 @@ const signupSchema = z.object({
   adminName: z.string().min(2).max(120),
   adminEmail: z.string().email(),
   adminPassword: z.string().min(8).max(128),
+  starterPackIds: z
+    .array(z.string().refine(isStarterPackId, "Unknown starter pack"))
+    .max(12)
+    .optional(),
 });
 
 export async function GET(request: Request) {
@@ -28,7 +36,10 @@ export async function GET(request: Request) {
     );
   }
 
-  return NextResponse.json({ templates: listTemplateSummaries() });
+  return NextResponse.json({
+    templates: listTemplateSummaries(),
+    starterPacks: starterPackSummaries(),
+  });
 }
 
 export async function POST(request: Request) {

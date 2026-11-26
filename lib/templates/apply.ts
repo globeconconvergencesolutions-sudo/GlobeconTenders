@@ -1,5 +1,9 @@
 import { GLOBECON_REGIONS } from "@/lib/catalog/regions";
 import {
+  getStarterPack,
+  serviceLinesForPacks,
+} from "@/lib/catalog/starter-packs";
+import {
   GLOBECON_SERVICE_LINES,
   HR_DEPARTMENT_SLUGS,
 } from "@/lib/catalog/service-lines";
@@ -82,15 +86,24 @@ export type TemplateApplySection =
   | "layout"
   | "catalog";
 
-async function seedCatalogPack(orgId: number, catalogPack: string) {
+async function seedCatalogPack(
+  orgId: number,
+  catalogPack: string,
+  serviceLineOverride?: TemplateCatalogSeed[],
+) {
   const db = getDb();
   if (!db) return;
 
-  const pack = CATALOG_PACKS[catalogPack];
-  if (!pack) return;
+  const basePack = CATALOG_PACKS[catalogPack];
+  if (!basePack) return;
+  // Starter packs chosen at signup replace the template's default lines;
+  // regions/countries still come from the template.
+  const pack = serviceLineOverride
+    ? { ...basePack, serviceLines: serviceLineOverride }
+    : basePack;
 
   // Procurement orgs must not keep HR department lines (they pollute matching).
-  if (catalogPack === "globecon-procurement") {
+  if (catalogPack === "globecon-procurement" && !serviceLineOverride) {
     await db
       .update(serviceLines)
       .set({ archivedAt: new Date() })
@@ -112,9 +125,15 @@ async function seedCatalogPack(orgId: number, catalogPack: string) {
     .from(serviceLines)
     .where(eq(serviceLines.orgId, orgId));
   const existingBySlug = new Map(existingLines.map((row) => [row.slug, row]));
-  const missingLines = pack.serviceLines.filter(
-    (line) => !existingBySlug.has(line.slug),
-  );
+  // An org that started from other starter packs (construction, health, …)
+  // must not get the template's default lines pushed in by a "reapply".
+  const usesDefaultLines =
+    Boolean(serviceLineOverride) ||
+    existingLines.length === 0 ||
+    pack.serviceLines.some((line) => existingBySlug.has(line.slug));
+  const missingLines = usesDefaultLines
+    ? pack.serviceLines.filter((line) => !existingBySlug.has(line.slug))
+    : [];
   if (missingLines.length > 0) {
     await db.insert(serviceLines).values(
       missingLines.map((line) => ({
@@ -128,7 +147,8 @@ async function seedCatalogPack(orgId: number, catalogPack: string) {
   }
 
   // Keep built-in pack keywords in sync (tightens false positives after catalog updates).
-  for (const line of pack.serviceLines) {
+  // Starter-pack lines are a one-time seed the client then owns, so skip them.
+  for (const line of serviceLineOverride ? [] : pack.serviceLines) {
     const existing = existingBySlug.get(line.slug);
     if (!existing) continue;
     const same =
@@ -255,11 +275,94 @@ export async function applyTemplateToOrg(input: {
   orgId: number;
   templateId: string;
   organizationName: string;
+  /** Starter packs picked at signup; replaces the template's default lines. */
+  starterPackIds?: string[];
 }) {
-  return reapplyTemplateSections({
-    ...input,
-    sections: ["lexicon", "branding", "features", "layout", "catalog"],
+  const { starterPackIds, ...rest } = input;
+  const packs = (starterPackIds ?? []).filter((id) => getStarterPack(id));
+  if (packs.length === 0) {
+    return reapplyTemplateSections({
+      ...rest,
+      sections: ["lexicon", "branding", "features", "layout", "catalog"],
+    });
+  }
+
+  const template = await reapplyTemplateSections({
+    ...rest,
+    sections: ["lexicon", "branding", "features", "layout"],
   });
+  await seedCatalogPack(
+    input.orgId,
+    template.catalogPack,
+    serviceLinesForPacks(packs),
+  );
+  return template;
+}
+
+/**
+ * Add starter-pack service lines to an existing org. Never removes or edits
+ * lines the org already has; archived lines with the same slug come back.
+ */
+export async function addStarterPacksToOrg(input: {
+  orgId: number;
+  packIds: string[];
+  createdById?: number;
+}): Promise<{ added: number; restored: number; skipped: number }> {
+  const db = getDb();
+  if (!db) throw new Error("Database not configured");
+
+  const lines = serviceLinesForPacks(
+    input.packIds.filter((id) => getStarterPack(id)),
+  );
+  if (lines.length === 0) return { added: 0, restored: 0, skipped: 0 };
+
+  const existing = await db
+    .select({
+      id: serviceLines.id,
+      slug: serviceLines.slug,
+      archivedAt: serviceLines.archivedAt,
+    })
+    .from(serviceLines)
+    .where(eq(serviceLines.orgId, input.orgId));
+  const bySlug = new Map(existing.map((row) => [row.slug, row]));
+
+  const toInsert = lines.filter((line) => !bySlug.has(line.slug));
+  const toRestore = lines
+    .map((line) => bySlug.get(line.slug))
+    .filter((row): row is NonNullable<typeof row> => Boolean(row?.archivedAt));
+
+  if (toInsert.length > 0) {
+    await db
+      .insert(serviceLines)
+      .values(
+        toInsert.map((line) => ({
+          orgId: input.orgId,
+          name: line.name,
+          slug: line.slug,
+          keywords: line.keywords,
+          isBuiltIn: true,
+          createdById: input.createdById,
+        })),
+      )
+      .onConflictDoNothing();
+  }
+  if (toRestore.length > 0) {
+    await db
+      .update(serviceLines)
+      .set({ archivedAt: null })
+      .where(
+        inArray(
+          serviceLines.id,
+          toRestore.map((row) => row.id),
+        ),
+      );
+  }
+
+  return {
+    added: toInsert.length,
+    restored: toRestore.length,
+    skipped: lines.length - toInsert.length - toRestore.length,
+  };
 }
 
 /**

@@ -10,6 +10,7 @@ import { triggerPostSyncAlerts } from "@/lib/alerts/engine";
 import { isEmailConfigured } from "@/lib/email/config";
 import { requireOrgFeature } from "@/lib/tenant/features";
 import { handleApiError } from "@/lib/api/errors";
+import { friendlyErrorMessage, logServerError } from "@/lib/api/friendly-error";
 import { assertCanSync } from "@/lib/platform/limits";
 import { reconcileTenderListings } from "@/lib/tenders/lifecycle";
 import { and, asc, eq, isNull } from "drizzle-orm";
@@ -72,7 +73,8 @@ export async function POST(request: Request) {
       try {
         results = [await syncSource(sourceId)];
       } catch (error) {
-        const message = error instanceof Error ? error.message : "Sync failed unexpectedly";
+        logServerError(`sync.manual:${sourceId}`, error);
+        const message = friendlyErrorMessage(error, "sync");
         await db
           .update(sources)
           .set({

@@ -1,5 +1,9 @@
 import type { Country, Region, ServiceLine } from "@/lib/db/schema";
-import { refineMatchScore, type RefineResult } from "@/lib/matching/relevance";
+import {
+  refineMatchScore,
+  type RefineOptions,
+  type RefineResult,
+} from "@/lib/matching/relevance";
 
 export function detectRegionAndCountry(
   text: string,
@@ -74,6 +78,7 @@ export type OpportunityScore = {
 export function scoreOpportunity(
   text: string,
   serviceLines: ServiceLine[],
+  options: RefineOptions = {},
 ): OpportunityScore {
   const matches: ServiceLineMatch[] = [];
 
@@ -91,7 +96,7 @@ export function scoreOpportunity(
 
   const ranked = matches.sort((a, b) => b.score - a.score);
   const rawTopScore = ranked[0]?.score ?? 0;
-  const refine = refineMatchScore(rawTopScore, text);
+  const refine = refineMatchScore(rawTopScore, text, options);
 
   return {
     matches: ranked,

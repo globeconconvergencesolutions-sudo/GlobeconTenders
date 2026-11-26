@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Clock, ExternalLink, Heart, Loader2 } from "lucide-react";
+import { ArrowUpRight, Clock, ExternalLink, Heart, Loader2 } from "lucide-react";
 
 import { useFeatures, useLexicon } from "@/components/providers/org-context-provider";
 import { ShareTenderButton } from "@/components/share/public-tender-view";
@@ -22,6 +23,13 @@ import {
   type ListingBucket,
   type ListingState,
 } from "@/lib/tenders/lifecycle";
+import { readApiError } from "@/lib/api/client-error";
+import {
+  pipelineBadgeClass,
+  pipelineStatusLabel,
+  readPipeline,
+} from "@/lib/tenders/pipeline";
+import { showErrorToast } from "@/lib/toast";
 import { cn, formatDeadline } from "@/lib/utils";
 
 type ProcurementOpportunityCardProps = {
@@ -94,6 +102,7 @@ export function ProcurementOpportunityCard({
     customFieldDefinitions,
     tender.customFields,
   );
+  const pipeline = readPipeline(tender.customFields);
 
   async function toggleSaved() {
     if (!canSave || saving) return;
@@ -108,7 +117,13 @@ export function ProcurementOpportunityCard({
       if (response.ok) {
         setSaved(next);
         router.refresh();
+      } else {
+        showErrorToast(
+          (await readApiError(response, "We couldn't save that change.")).message,
+        );
       }
+    } catch {
+      showErrorToast("We couldn't save that change — check your connection.");
     } finally {
       setSaving(false);
     }
@@ -125,7 +140,13 @@ export function ProcurementOpportunityCard({
       });
       if (response.ok) {
         router.refresh();
+      } else {
+        showErrorToast(
+          (await readApiError(response, "We couldn't update that notice.")).message,
+        );
       }
+    } catch {
+      showErrorToast("We couldn't update that notice — check your connection.");
     } finally {
       setReviewing(false);
     }
@@ -169,6 +190,16 @@ export function ProcurementOpportunityCard({
                 {listingBadge}
               </Badge>
             )}
+            {pipeline.status && (
+              <span
+                className={cn(
+                  "rounded-full px-2 py-0.5 text-[11px] font-medium",
+                  pipelineBadgeClass(pipeline.status),
+                )}
+              >
+                {pipelineStatusLabel(pipeline.status)}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-1">
             {canShare && features.publicShare && (
@@ -202,7 +233,9 @@ export function ProcurementOpportunityCard({
         </div>
 
         <h3 className="mb-1 line-clamp-3 flex-1 text-sm font-semibold leading-snug text-foreground">
-          {tender.title}
+          <Link href={`/tenders/${tender.id}`} className="hover:underline">
+            {tender.title}
+          </Link>
         </h3>
         <EnglishReading text={tender.titleEn} sourceLang={tender.sourceLang} clamp />
 
@@ -258,17 +291,26 @@ export function ProcurementOpportunityCard({
               style={{ width: `${progress}%` }}
             />
           </div>
-          {tender.url && (
-            <a
-              href={tender.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <Link
+              href={`/tenders/${tender.id}`}
+              className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:underline dark:text-slate-200"
             >
-              View original notice
-              <ExternalLink className="h-3 w-3" />
-            </a>
-          )}
+              Details & pipeline
+              <ArrowUpRight className="h-3 w-3" />
+            </Link>
+            {tender.url && (
+              <a
+                href={tender.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"
+              >
+                View original notice
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
+          </div>
           {canReview &&
             (listingBucket === "review" || listingBucket === "filtered") && (
               <div className="space-y-2 rounded-lg border border-amber-200/80 bg-amber-50/70 p-3 dark:border-amber-900/40 dark:bg-amber-950/20">

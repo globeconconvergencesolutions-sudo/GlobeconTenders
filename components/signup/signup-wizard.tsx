@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Building2,
+  Check,
   CheckCircle2,
   Loader2,
   Sparkles,
@@ -31,6 +32,13 @@ type TemplateSummary = {
   description: string;
 };
 
+type StarterPackSummary = {
+  id: string;
+  name: string;
+  description: string;
+  examples: string[];
+};
+
 type SignupForm = {
   name: string;
   slug: string;
@@ -38,9 +46,13 @@ type SignupForm = {
   adminName: string;
   adminEmail: string;
   adminPassword: string;
+  starterPackIds: string[];
 };
 
-const STEPS = ["Organization", "Template", "Account", "Confirm"] as const;
+const STEPS = ["Organization", "Your work", "Account", "Confirm"] as const;
+
+/** Templates whose matching runs on service lines chosen from starter packs. */
+const PACK_TEMPLATES = new Set(["procurement"]);
 
 function slugifyName(name: string): string {
   return name
@@ -54,6 +66,7 @@ function slugifyName(name: string): string {
 export function SignupWizard() {
   const [step, setStep] = useState(0);
   const [templates, setTemplates] = useState<TemplateSummary[]>([]);
+  const [starterPacks, setStarterPacks] = useState<StarterPackSummary[]>([]);
   const [loadingTemplates, setLoadingTemplates] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<ParsedClientError | null>(null);
@@ -65,6 +78,7 @@ export function SignupWizard() {
     adminName: "",
     adminEmail: "",
     adminPassword: "",
+    starterPackIds: [],
   });
 
   useEffect(() => {
@@ -76,6 +90,9 @@ export function SignupWizard() {
             typeof data.error === "string" ? data.error : "Failed to load templates",
           );
         }
+        if (Array.isArray(data.starterPacks)) {
+          setStarterPacks(data.starterPacks);
+        }
         if (Array.isArray(data.templates)) {
           setTemplates(data.templates);
           if (data.templates[0]?.id) {
@@ -86,12 +103,11 @@ export function SignupWizard() {
           }
         }
       })
-      .catch((err) => {
-        setError(
-          err instanceof Error
-            ? { message: err.message }
-            : { message: "Failed to load signup" },
-        );
+      .catch(() => {
+        setError({
+          message:
+            "We couldn't load the signup options. Refresh the page to try again.",
+        });
       })
       .finally(() => setLoadingTemplates(false));
   }, []);
@@ -99,10 +115,29 @@ export function SignupWizard() {
   const workspaceHostLabel = getWorkspaceHostLabel();
 
   const selectedTemplate = templates.find((t) => t.id === form.templateId);
+  const needsPacks =
+    PACK_TEMPLATES.has(form.templateId) && starterPacks.length > 0;
+  const selectedPackNames = starterPacks
+    .filter((pack) => form.starterPackIds.includes(pack.id))
+    .map((pack) => pack.name);
+
+  function togglePack(id: string) {
+    setForm((current) => ({
+      ...current,
+      starterPackIds: current.starterPackIds.includes(id)
+        ? current.starterPackIds.filter((item) => item !== id)
+        : [...current.starterPackIds, id],
+    }));
+  }
 
   const canContinue = useMemo(() => {
     if (step === 0) return form.name.trim().length >= 2 && form.slug.trim().length >= 2;
-    if (step === 1) return Boolean(form.templateId);
+    if (step === 1) {
+      return (
+        Boolean(form.templateId) &&
+        (!needsPacks || form.starterPackIds.length > 0)
+      );
+    }
     if (step === 2) {
       return (
         form.adminName.trim().length >= 2 &&
@@ -111,7 +146,7 @@ export function SignupWizard() {
       );
     }
     return true;
-  }, [form, step]);
+  }, [form, step, needsPacks]);
 
   const submitSignup = useCallback(async () => {
     setSubmitting(true);
@@ -120,11 +155,21 @@ export function SignupWizard() {
       const response = await fetch("/api/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          ...form,
+          starterPackIds: needsPacks ? form.starterPackIds : undefined,
+        }),
       });
       if (!response.ok) {
-        const parsed = await readApiError(response, "Signup failed");
+        const parsed = await readApiError(
+          response,
+          "We couldn't create your workspace. Please try again.",
+        );
         setError(parsed);
+        // Send people back to the field they need to change.
+        if (parsed.code === "SLUG_TAKEN" || parsed.code === "INVALID_SLUG") {
+          setStep(0);
+        }
         return;
       }
       const data = await response.json();
@@ -135,7 +180,7 @@ export function SignupWizard() {
     } finally {
       setSubmitting(false);
     }
-  }, [form]);
+  }, [form, needsPacks]);
 
   if (loadingTemplates) {
     return (
@@ -236,6 +281,7 @@ export function SignupWizard() {
             )}
 
             {step === 1 && (
+              <div className="space-y-6">
               <div className="grid gap-3">
                 {templates.map((template) => {
                   const selected = form.templateId === template.id;
@@ -261,6 +307,64 @@ export function SignupWizard() {
                     </button>
                   );
                 })}
+              </div>
+              {needsPacks && (
+                <div className="space-y-3">
+                  <div>
+                    <p className="text-sm font-medium text-slate-200">
+                      What kind of work do you bid for?
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Pick all that apply. We use these to decide which notices
+                      reach your Live list. You can change them later in
+                      Settings → Matching.
+                    </p>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {starterPacks.map((pack) => {
+                      const selected = form.starterPackIds.includes(pack.id);
+                      return (
+                        <button
+                          key={pack.id}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => togglePack(pack.id)}
+                          className={cn(
+                            "rounded-xl border p-3 text-left transition-colors",
+                            selected
+                              ? "border-blue-500/60 bg-blue-500/10"
+                              : "border-slate-700 bg-slate-950/40 hover:border-slate-600",
+                          )}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="text-sm font-medium text-white">
+                              {pack.name}
+                            </span>
+                            <span
+                              className={cn(
+                                "flex h-4 w-4 shrink-0 items-center justify-center rounded border",
+                                selected
+                                  ? "border-blue-400 bg-blue-500 text-white"
+                                  : "border-slate-600",
+                              )}
+                            >
+                              {selected && <Check className="h-3 w-3" />}
+                            </span>
+                          </div>
+                          <p className="mt-1 line-clamp-2 text-xs text-slate-400">
+                            {pack.description}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {form.starterPackIds.length === 0 && (
+                    <p className="text-xs text-amber-300/90">
+                      Pick at least one to continue.
+                    </p>
+                  )}
+                </div>
+              )}
               </div>
             )}
 
@@ -328,7 +432,20 @@ export function SignupWizard() {
                     <span className="font-medium text-slate-200">
                       {selectedTemplate?.name ?? form.templateId}
                     </span>{" "}
-                    template.
+                    template
+                    {selectedPackNames.length > 0 && (
+                      <>
+                        {" "}for{" "}
+                        <span className="font-medium text-slate-200">
+                          {selectedPackNames.join(", ")}
+                        </span>
+                      </>
+                    )}
+                    .
+                  </p>
+                  <p className="mt-3 text-sm text-slate-400">
+                    Next: add your first sources and run a sync. The checklist
+                    on your dashboard walks you through it.
                   </p>
                 </div>
                 {loginUrl ? (

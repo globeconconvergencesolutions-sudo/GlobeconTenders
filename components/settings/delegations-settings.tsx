@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage } from "@/lib/api/client-error";
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, ShieldCheck, Trash2, UserPlus } from "lucide-react";
 
@@ -105,7 +106,7 @@ export function DelegationsSettings() {
         );
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load");
+      setError(clientErrorMessage(err, "Failed to load"));
     } finally {
       setLoading(false);
     }
@@ -139,7 +140,7 @@ export function DelegationsSettings() {
       setSelectedUserId("");
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Grant failed");
+      setError(clientErrorMessage(err, "Grant failed"));
     } finally {
       setGranting(false);
     }
@@ -161,7 +162,7 @@ export function DelegationsSettings() {
       setRevokeTarget(null);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Revoke failed");
+      setError(clientErrorMessage(err, "Revoke failed"));
     } finally {
       setRevoking(false);
     }

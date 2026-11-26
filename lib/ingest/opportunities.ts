@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "@/lib/api/friendly-error";
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 
@@ -363,7 +364,7 @@ export async function ingestOpportunities(
   }
 
   const workspace = await getWorkspaceSettings(org.id);
-  const minMatchScore = workspace.relevance.minMatchScore;
+  const { minMatchScore, requireTechSignal } = workspace.relevance;
 
   const [allRegions, allCountries, allServiceLines] = await Promise.all([
     db.select().from(regions).where(eq(regions.orgId, org.id)),
@@ -464,6 +465,7 @@ export async function ingestOpportunities(
           descriptionEn: reading.descriptionEn,
         }),
         allServiceLines,
+        { requireTechSignal },
       );
 
       const regionLabel = item.regionLabel?.trim() || geo.regionLabel;
@@ -562,7 +564,7 @@ export async function ingestOpportunities(
       }
     } catch (error) {
       errors.push(
-        `${item.title}: ${error instanceof Error ? error.message : "ingest failed"}`,
+        `${item.title}: ${publicErrorMessage(error, "ingest failed")}`,
       );
     }
   }

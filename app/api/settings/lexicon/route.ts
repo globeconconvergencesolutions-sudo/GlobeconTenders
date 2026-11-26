@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "@/lib/api/friendly-error";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -38,7 +39,7 @@ export async function GET() {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Request failed" },
+      { error: publicErrorMessage(error, "Request failed") },
       { status: 500 },
     );
   }
@@ -55,7 +56,14 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ lexicon: saved });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: error.flatten() }, { status: 400 });
+      return NextResponse.json(
+        {
+          error: "Some details need fixing. Check the form and try again.",
+          code: "VALIDATION_ERROR",
+          details: error.flatten(),
+        },
+        { status: 400 },
+      );
     }
     if (error instanceof Error && error.message === "UNAUTHORIZED") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -64,7 +72,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Update failed" },
+      { error: publicErrorMessage(error, "Update failed") },
       { status: 500 },
     );
   }

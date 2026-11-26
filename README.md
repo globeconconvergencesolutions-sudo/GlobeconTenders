@@ -45,6 +45,20 @@ pnpm db:upgrade
 pnpm db:seed
 ```
 
+Databases created before multi-org support may still have a global
+`UNIQUE (slug)` on `sources`, which stops a second org from installing a
+catalog portal Globecon already has ("Failed query: insert into sources").
+Check and fix it with:
+
+```bash
+pnpm db:fix-tenant-slugs           # dry run: shows what would change
+pnpm db:fix-tenant-slugs --apply   # drops the global constraint; touches no rows
+```
+
+Prefer this over re-running `pnpm db:upgrade` on a live database: that script
+also re-runs a one-shot backfill that recalculates every tender's Live/expired
+state.
+
 For brand-new empty databases you can still use `pnpm db:push`, but if Drizzle asks about column changes choose **create column** (first option), not rename. Example: for `source_id` in `sync_logs`, pick **`+ source_id create column`** — do not rename `source_count`.
 
 ### Cloudinary folder layout
@@ -86,6 +100,38 @@ Sign in at `/login`.
 | **admin** | Manage sources, catalog, sync, delete custom entries |
 | **analyst** | Add sources, upload documents, sync, save/export |
 | **viewer** | Read-only dashboard access |
+
+## Onboarding a new client
+
+1. **Create the workspace.** The client signs up at `/signup`, or a platform
+   admin uses **Platform → Create organization**. Both ask what the client
+   bids for (construction, supplies, health, transport, ICT, …). Each choice
+   is a starter pack in `lib/catalog/starter-packs.ts` that seeds service
+   lines and keywords. Adding a pack for a new sector only means editing that
+   file.
+2. **Welcome email.** A new admin created from the Platform screen gets a
+   welcome email carrying the client's brand. Its link opens
+   `/login?workspace=<id>` with the workspace ID filled in.
+3. **Matching rules.** **Settings → Matching** sets how many keyword hits a
+   notice needs to reach Live. It also holds the *Technology work only*
+   filter, which is for ICT firms like Globecon: it is on for orgs created
+   before this setting existed and off for new non-tech orgs. Saving
+   re-scores existing notices. More starter packs can be added there too.
+4. **Sources.** The dashboard checklist opens the source catalog. Sources are
+   added instantly, then fetched one at a time with progress shown. The trial
+   plan's limit of 5 sources is explained rather than shown as an error.
+   Custom RSS feeds are test-fetched before they are saved.
+5. **Pipeline.** Open any tender (**Details & pipeline**) to set its status,
+   owner and notes. **Pipeline** in the sidebar shows everything in progress.
+
+Error messages shown in the app are plain sentences. SQL, parameters and stack
+traces go to the server log only (`lib/api/friendly-error.ts`).
+
+Raw portal fetches are shared across orgs for 5 minutes
+(`lib/sync/fetch-cache.ts`), so many orgs syncing the same portal don't hit
+its rate limit. Kenya PPIP allows 60 requests a minute per server.
+
+`pnpm test` runs the unit tests.
 
 ## Sidebar filters
 

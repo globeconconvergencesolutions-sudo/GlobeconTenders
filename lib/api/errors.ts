@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import {
+  friendlyErrorMessage,
+  isTechnicalMessage,
+  logServerError,
+} from "@/lib/api/friendly-error";
 import { PlanLimitError } from "@/lib/platform/limits";
 
 export type ApiErrorCode =
@@ -58,7 +63,7 @@ function mapKnownErrorMessage(message: string): ApiErrorBody | null {
       code: "ORG_SUSPENDED",
     },
     PROTECTED_ORG: {
-      error: "The Globecon platform organization cannot be deleted",
+      error: "The platform's home organization cannot be deleted",
       code: "PROTECTED_ORG",
     },
     CONFIRM_SLUG_MISMATCH: {
@@ -130,16 +135,21 @@ export function handleApiError(
       return apiErrorResponse(status, mapped);
     }
 
-    if (process.env.NODE_ENV === "development") {
-      return apiErrorResponse(500, {
-        error: error.message,
-        code: "INTERNAL_ERROR",
-      });
-    }
   }
 
+  // Full detail goes to the server log. The page only ever gets a readable
+  // sentence — never SQL, parameters, ids or stack traces (dev included).
+  logServerError(`api:${fallback}`, error);
+  const friendly = friendlyErrorMessage(error, "generic");
+  const message =
+    error instanceof Error && !isTechnicalMessage(error.message)
+      ? friendly
+      : friendly === "Something went wrong. Please try again."
+        ? `${fallback}. Please try again.`
+        : friendly;
+
   return apiErrorResponse(500, {
-    error: fallback,
+    error: message,
     code: "INTERNAL_ERROR",
   });
 }

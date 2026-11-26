@@ -34,7 +34,6 @@ async function fetchExploredPage(page: number): Promise<PpipResponse> {
   const response = await fetchRemote(`${API_BASE}?${params.toString()}`, {
     headers: {
       Accept: "application/json",
-      "User-Agent": "GlobeconTenderWatch/2.0",
     },
   });
 

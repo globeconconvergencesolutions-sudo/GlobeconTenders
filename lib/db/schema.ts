@@ -433,11 +433,34 @@ export type WorkspaceCatalogSettings = {
 export type WorkspaceRelevanceSettings = {
   /** Minimum matchScore to appear on Live / Stale / Archive. Default 10. */
   minMatchScore: number;
+  /**
+   * Send notices without a clear technology signal to Needs review.
+   * Built for tech/ICT firms (Globecon). New orgs start with it off.
+   * A stored row without this key predates the setting and keeps it on.
+   */
+  requireTechSignal: boolean;
 };
 
+/** Settings given to newly created orgs. */
 export const DEFAULT_WORKSPACE_RELEVANCE: WorkspaceRelevanceSettings = {
   minMatchScore: 10,
+  requireTechSignal: false,
 };
+
+/** Read stored relevance JSON (which may be partial or old) safely. */
+export function normalizeRelevanceSettings(
+  value: Partial<WorkspaceRelevanceSettings> | null | undefined,
+): WorkspaceRelevanceSettings {
+  const raw = Number(value?.minMatchScore);
+  const minMatchScore = Number.isFinite(raw)
+    ? Math.min(100, Math.max(0, Math.round(raw)))
+    : DEFAULT_WORKSPACE_RELEVANCE.minMatchScore;
+  const requireTechSignal =
+    typeof value?.requireTechSignal === "boolean"
+      ? value.requireTechSignal
+      : true;
+  return { minMatchScore, requireTechSignal };
+}
 
 export type WorkspaceFeaturesSettings = {
   analytics: boolean;

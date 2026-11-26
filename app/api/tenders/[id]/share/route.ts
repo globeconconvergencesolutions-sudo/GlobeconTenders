@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "@/lib/api/friendly-error";
 import { NextResponse } from "next/server";
 
 import { canShareTenders } from "@/lib/auth/permissions";
@@ -49,7 +50,7 @@ export async function POST(_request: Request, context: RouteContext) {
       );
     }
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to create share link" },
+      { error: publicErrorMessage(error, "Failed to create share link") },
       { status: 500 },
     );
   }

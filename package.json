@@ -20,7 +20,9 @@
     "sync:clean": "tsx scripts/clean-sync-org.ts",
     "brand:generate": "tsx scripts/generate-brand-assets.ts",
     "brand:restore": "tsx scripts/restore-brand-source.ts",
-    "email:test": "tsx scripts/test-email.ts"
+    "email:test": "tsx scripts/test-email.ts",
+    "db:fix-tenant-slugs": "tsx scripts/db-fix-tenant-slugs.ts",
+    "test": "tsx --test \"lib/**/*.test.ts\""
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "^1.7.1",

@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+
+import { friendlyErrorMessage, logServerError, publicErrorMessage } from "@/lib/api/friendly-error";
 import { and, eq, isNull } from "drizzle-orm";
 
 import { triggerPostSyncAlerts } from "@/lib/alerts/engine";
@@ -75,6 +77,7 @@ export async function POST(request: Request) {
         try {
           orgResults.push(await syncSource(source.id));
         } catch (error) {
+          logServerError(`sync.cron:${source.id}`, error);
           orgResults.push({
             sourceId: source.id,
             sourceName: source.name,
@@ -83,7 +86,7 @@ export async function POST(request: Request) {
             unchanged: 0,
             irrelevant: 0,
             errors: [
-              error instanceof Error ? error.message : "Cron sync failed",
+              friendlyErrorMessage(error, "sync"),
             ],
           });
         }
@@ -126,7 +129,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Cron sync failed" },
+      { error: publicErrorMessage(error, "Cron sync failed") },
       { status: 500 },
     );
   }

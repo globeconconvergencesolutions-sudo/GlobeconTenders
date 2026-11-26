@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "@/lib/api/friendly-error";
 import { NextResponse } from "next/server";
 
 import { loadEnv } from "@/lib/env";
@@ -17,7 +18,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Trial expiry failed" },
+      { error: publicErrorMessage(error, "Trial expiry failed") },
       { status: 500 },
     );
   }

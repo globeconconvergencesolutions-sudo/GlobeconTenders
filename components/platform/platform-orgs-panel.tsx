@@ -1,5 +1,6 @@
 "use client";
 
+import { clientErrorMessage, readApiError } from "@/lib/api/client-error";
 import { useCallback, useEffect, useState } from "react";
 import {
   Building2,
@@ -57,6 +58,22 @@ type TemplateSummary = {
   description: string;
 };
 
+type StarterPackSummary = {
+  id: string;
+  name: string;
+  description: string;
+};
+
+const EMPTY_CREATE_FORM = {
+  name: "",
+  slug: "",
+  templateId: "procurement",
+  adminName: "",
+  adminEmail: "",
+  adminPassword: "",
+  starterPackIds: [] as string[],
+};
+
 const STATUS_OPTIONS = [
   { value: "active", label: "Active" },
   { value: "suspended", label: "Suspended" },
@@ -76,18 +93,13 @@ const planOptions = Object.values(PLAN_DEFINITIONS);
 export function PlatformOrgsPanel() {
   const [orgs, setOrgs] = useState<OrgRow[]>([]);
   const [templates, setTemplates] = useState<TemplateSummary[]>([]);
+  const [starterPacks, setStarterPacks] = useState<StarterPackSummary[]>([]);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({
-    name: "",
-    slug: "",
-    templateId: "procurement",
-    adminName: "",
-    adminEmail: "",
-    adminPassword: "",
-  });
+  const [form, setForm] = useState(EMPTY_CREATE_FORM);
 
   const [manageTarget, setManageTarget] = useState<OrgRow | null>(null);
   const [manageForm, setManageForm] = useState<{ status: string; plan: PlanId }>({
@@ -109,7 +121,7 @@ export function PlatformOrgsPanel() {
       if (!response.ok) throw new Error(data.error ?? "Failed to load organizations");
       setOrgs(data.organizations ?? []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load");
+      setError(clientErrorMessage(err, "Failed to load"));
     } finally {
       setLoading(false);
     }
@@ -121,39 +133,54 @@ export function PlatformOrgsPanel() {
       .then((r) => r.json())
       .then((data) => {
         if (Array.isArray(data.templates)) setTemplates(data.templates);
+        if (Array.isArray(data.starterPacks)) setStarterPacks(data.starterPacks);
       })
       .catch(() => undefined);
   }, [load]);
 
   async function createOrg() {
     setSaving(true);
-    setError(null);
+    setCreateError(null);
     try {
+      const usesPacks = form.templateId === "procurement";
       const response = await fetch("/api/platform/orgs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          ...form,
+          starterPackIds: usesPacks ? form.starterPackIds : undefined,
+        }),
       });
-      const data = await response.json();
       if (!response.ok) {
-        throw new Error(
-          typeof data.error === "string" ? data.error : "Failed to create organization",
+        const parsed = await readApiError(
+          response,
+          "We couldn't create the organization. Please try again.",
         );
+        throw new Error(parsed.message);
       }
+      const data = await response.json();
       setDialogOpen(false);
-      setForm({
-        name: "",
-        slug: "",
-        templateId: "procurement",
-        adminName: "",
-        adminEmail: "",
-        adminPassword: "",
-      });
-      showSuccessToast(`${data.organization?.name ?? "Organization"} created`);
+      setForm(EMPTY_CREATE_FORM);
+      const orgName = data.organization?.name ?? "Organization";
+      if (data.welcomeEmail?.sent) {
+        showSuccessToast(
+          `${orgName} created — welcome email sent to ${data.admin?.email}`,
+        );
+      } else {
+        showSuccessToast(
+          `${orgName} created. Send the admin their sign-in link: ${data.loginUrl ?? ""}`,
+        );
+        if (data.loginUrl && navigator.clipboard) {
+          void navigator.clipboard.writeText(data.loginUrl).catch(() => undefined);
+        }
+      }
       await load();
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Create failed";
-      setError(message);
+      const message = clientErrorMessage(
+        err,
+        "We couldn't create the organization. Please try again.",
+      );
+      setCreateError(message);
       showErrorToast(message);
     } finally {
       setSaving(false);
@@ -188,7 +215,7 @@ export function PlatformOrgsPanel() {
       setManageTarget(null);
       await load();
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : "Update failed");
+      showErrorToast(clientErrorMessage(err, "Update failed"));
     } finally {
       setManageSaving(false);
     }
@@ -217,7 +244,7 @@ export function PlatformOrgsPanel() {
       setManageTarget(null);
       await load();
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Delete failed";
+      const message = clientErrorMessage(err, "Delete failed");
       setDeleteError(message);
       showErrorToast(message);
     } finally {
@@ -399,6 +426,44 @@ export function PlatformOrgsPanel() {
                 </p>
               )}
             </div>
+            {form.templateId === "procurement" && starterPacks.length > 0 && (
+              <div className="space-y-2">
+                <Label>What the client bids for</Label>
+                <div className="flex flex-wrap gap-2">
+                  {starterPacks.map((pack) => {
+                    const selected = form.starterPackIds.includes(pack.id);
+                    return (
+                      <button
+                        key={pack.id}
+                        type="button"
+                        title={pack.description}
+                        aria-pressed={selected}
+                        onClick={() =>
+                          setForm((f) => ({
+                            ...f,
+                            starterPackIds: selected
+                              ? f.starterPackIds.filter((id) => id !== pack.id)
+                              : [...f.starterPackIds, pack.id],
+                          }))
+                        }
+                        className={cn(
+                          "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                          selected
+                            ? "border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-200"
+                            : "border-slate-200 text-slate-600 hover:border-slate-300 dark:border-border dark:text-muted-foreground",
+                        )}
+                      >
+                        {pack.name}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Seeds their starting service lines. Leave empty to use the
+                  template default (Globecon&apos;s ICT lines).
+                </p>
+              </div>
+            )}
             <div className="space-y-2">
               <Label htmlFor="admin-name">Super admin name</Label>
               <Input
@@ -427,6 +492,14 @@ export function PlatformOrgsPanel() {
                 }
               />
             </div>
+            {createError && (
+              <p
+                role="alert"
+                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-100"
+              >
+                {createError}
+              </p>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>

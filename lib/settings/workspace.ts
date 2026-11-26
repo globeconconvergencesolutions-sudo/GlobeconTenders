@@ -15,7 +15,7 @@ import {
   type WorkspaceNotificationSettings,
   type WorkspaceRelevanceSettings,
   type WorkspaceSettingsPayload,
-  DEFAULT_WORKSPACE_RELEVANCE,
+  normalizeRelevanceSettings,
   organizations,
   orgMemberships,
   userPermissionGrants,
@@ -44,11 +44,7 @@ function normalizeNotifications(
 function normalizeRelevance(
   value: WorkspaceRelevanceSettings | null | undefined,
 ): WorkspaceRelevanceSettings {
-  const raw = Number(value?.minMatchScore);
-  const minMatchScore = Number.isFinite(raw)
-    ? Math.min(100, Math.max(0, Math.round(raw)))
-    : DEFAULT_WORKSPACE_RELEVANCE.minMatchScore;
-  return { minMatchScore };
+  return normalizeRelevanceSettings(value);
 }
 
 async function resolveOrgId(orgId?: number): Promise<number> {
@@ -371,4 +367,38 @@ export function isUserIncludedInAlerts(
   notifications: WorkspaceNotificationSettings,
 ) {
   return notifications.includedUserIds.includes(userId);
+}
+
+export async function updateWorkspaceRelevance(
+  relevance: Partial<WorkspaceRelevanceSettings>,
+  updatedById: number,
+  orgId: number,
+) {
+  const db = getDb();
+  if (!db) throw new Error("Database not configured");
+
+  const current = await getWorkspaceSettings(orgId);
+  const merged = normalizeRelevanceSettings({
+    ...current.relevance,
+    ...relevance,
+  });
+
+  await db
+    .insert(workspaceSettings)
+    .values({
+      orgId,
+      relevance: merged,
+      updatedById,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: workspaceSettings.orgId,
+      set: {
+        relevance: merged,
+        updatedById,
+        updatedAt: new Date(),
+      },
+    });
+
+  return merged;
 }

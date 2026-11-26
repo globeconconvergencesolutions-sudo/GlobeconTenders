@@ -19,8 +19,6 @@ function stripHtml(html: string): string {
 const TENDER_YETU_API = "https://www.tenderyetu.com/wp-json/wp/v2/posts";
 const TENDER_YETU_HEADERS = {
   Accept: "application/json",
-  "User-Agent":
-    "Mozilla/5.0 (compatible; GlobeconTenderWatch/2.0; +https://globecon.com)",
   Referer: "https://www.tenderyetu.com/",
 };
 const DEFAULT_PER_PAGE = 50;

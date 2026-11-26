@@ -12,7 +12,7 @@ const OPEN_NOTICE_QUERIES = [
 ];
 
 const AWARD_TYPE = /contract award/i;
-const ROWS_PER_QUERY = 40;
+const ROWS_PER_QUERY = 100;
 
 type WorldBankNotice = {
   id?: string;

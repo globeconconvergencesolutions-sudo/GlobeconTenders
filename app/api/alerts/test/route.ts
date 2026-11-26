@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "@/lib/api/friendly-error";
 import { NextResponse } from "next/server";
 
 import { sendTestAlertEmail } from "@/lib/alerts/engine";
@@ -65,7 +66,7 @@ export async function POST() {
       {
         ok: false,
         sent: false,
-        error: error instanceof Error ? error.message : "Test email failed",
+        error: publicErrorMessage(error, "Test email failed"),
       },
       { status: 500 },
     );

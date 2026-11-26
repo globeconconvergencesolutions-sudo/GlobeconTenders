@@ -7,6 +7,7 @@ import {
   Layers,
   Palette,
   ShieldCheck,
+  SlidersHorizontal,
 } from "lucide-react";
 
 export type SettingsNavItem = {
@@ -46,6 +47,13 @@ export const SETTINGS_NAV_GROUPS: SettingsNavGroup[] = [
         label: "Notifications",
         description: "Alert recipients & delivery",
         icon: Bell,
+      },
+      {
+        href: "/settings/matching",
+        label: "Matching",
+        description: "What counts as a relevant notice",
+        icon: SlidersHorizontal,
+        manageOnly: true,
       },
       {
         href: "/settings/delegations",

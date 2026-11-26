@@ -33,7 +33,7 @@ export const SOURCE_CATALOG: CatalogSource[] = [
     id: "world-bank",
     name: "World Bank",
     description:
-      "Global development procurement notices from the World Bank API — 400k+ active opportunities.",
+      "The latest World Bank invitations for bids and calls for expressions of interest, worldwide.",
     region: "Global",
     category: "Development Bank",
     adapter: "world-bank",

@@ -275,13 +275,19 @@ const statements = [
          AND m."role" = 'super_admin'
      );`,
 
+  // Postgres names an inline UNIQUE "<table>_slug_key"; drizzle-kit push names it
+  // "<table>_slug_unique". Drop both so slugs are unique per org only.
   `ALTER TABLE "sources" DROP CONSTRAINT IF EXISTS "sources_slug_key";`,
+  `ALTER TABLE "sources" DROP CONSTRAINT IF EXISTS "sources_slug_unique";`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "sources_org_slug_idx" ON "sources" ("org_id", "slug");`,
   `ALTER TABLE "regions" DROP CONSTRAINT IF EXISTS "regions_slug_key";`,
+  `ALTER TABLE "regions" DROP CONSTRAINT IF EXISTS "regions_slug_unique";`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "regions_org_slug_idx" ON "regions" ("org_id", "slug");`,
   `ALTER TABLE "countries" DROP CONSTRAINT IF EXISTS "countries_slug_key";`,
+  `ALTER TABLE "countries" DROP CONSTRAINT IF EXISTS "countries_slug_unique";`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "countries_org_slug_idx" ON "countries" ("org_id", "slug");`,
   `ALTER TABLE "service_lines" DROP CONSTRAINT IF EXISTS "service_lines_slug_key";`,
+  `ALTER TABLE "service_lines" DROP CONSTRAINT IF EXISTS "service_lines_slug_unique";`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "service_lines_org_slug_idx" ON "service_lines" ("org_id", "slug");`,
 
   `DROP INDEX IF EXISTS "user_permission_grants_user_permission_idx";`,

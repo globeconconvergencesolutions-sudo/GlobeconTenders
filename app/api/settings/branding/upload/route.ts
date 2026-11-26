@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "@/lib/api/friendly-error";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -121,7 +122,7 @@ export async function POST(request: Request) {
     }
     console.error("[branding/upload] failed", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Upload failed" },
+      { error: publicErrorMessage(error, "Upload failed") },
       { status: 500 },
     );
   }
@@ -172,7 +173,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Remove failed" },
+      { error: publicErrorMessage(error, "Remove failed") },
       { status: 500 },
     );
   }

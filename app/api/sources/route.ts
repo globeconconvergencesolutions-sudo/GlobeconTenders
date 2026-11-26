@@ -1,3 +1,4 @@
+import { logServerError, publicErrorMessage } from "@/lib/api/friendly-error";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -10,11 +11,13 @@ import {
 } from "@/lib/cloudinary";
 import { getDb } from "@/lib/db";
 import { sources } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { slugify } from "@/lib/matching";
 import { handleApiError } from "@/lib/api/errors";
 import { assertCanAddSource } from "@/lib/platform/limits";
 import { syncSource } from "@/lib/sync/engine";
+import { sharedFetch } from "@/lib/sync/fetch-cache";
+import { fetchGenericRssTenders } from "@/lib/sync/generic-rss";
 
 const createSourceSchema = z.discriminatedUnion("type", [
   z.object({
@@ -106,9 +109,7 @@ export async function POST(request: Request) {
           unchanged: 0,
           irrelevant: 0,
           errors: [
-            error instanceof Error
-              ? error.message
-              : "Document uploaded but parsing failed",
+            publicErrorMessage(error, "Document uploaded but parsing failed"),
           ],
         };
       }
@@ -133,6 +134,56 @@ export async function POST(request: Request) {
       }
     }
     const slug = slugify(payload.name);
+    if (!slug) {
+      return NextResponse.json(
+        { error: "Give the source a name with at least one letter or number." },
+        { status: 400 },
+      );
+    }
+
+    const [duplicate] = await db
+      .select({ id: sources.id, name: sources.name })
+      .from(sources)
+      .where(and(eq(sources.orgId, user.orgId), eq(sources.slug, slug)))
+      .limit(1);
+    if (duplicate) {
+      return NextResponse.json(
+        {
+          error: `You already have a source called "${duplicate.name}". Pick a different name.`,
+          code: "CONFLICT",
+        },
+        { status: 409 },
+      );
+    }
+
+    // Check the feed works before saving it, so nobody ends up with a source
+    // that silently never syncs. The result is shared with the first sync.
+    if (payload.type === "link" && payload.adapter === "generic-rss") {
+      try {
+        const items = await sharedFetch(
+          `generic-rss|${payload.url}|${payload.name}`,
+          () => fetchGenericRssTenders(payload.url, payload.name),
+        );
+        if (items.length === 0) {
+          return NextResponse.json(
+            {
+              error:
+                "That feed works but has no notices in it right now. Check it's the right feed, or try again later.",
+            },
+            { status: 400 },
+          );
+        }
+      } catch (error) {
+        logServerError("sources.rss-check", error);
+        return NextResponse.json(
+          {
+            error:
+              "We couldn't read a feed at that address. Check the URL (it usually ends in /feed or .xml) and try again.",
+          },
+          { status: 400 },
+        );
+      }
+    }
 
     const [created] = await db
       .insert(sources)

@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "@/lib/api/friendly-error";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { eq, and } from "drizzle-orm";
@@ -49,7 +50,7 @@ export async function GET() {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to load users" },
+      { error: publicErrorMessage(error, "Failed to load users") },
       { status: 500 },
     );
   }
@@ -127,6 +128,7 @@ export async function POST(request: Request) {
       temporaryPassword: payload.password,
       role: payload.role as UserRole,
       invitedBy: actor.name,
+      orgId: actor.orgId,
     });
 
     return NextResponse.json(

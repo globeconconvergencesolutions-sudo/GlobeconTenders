@@ -73,14 +73,52 @@ export function AddSourceDialog({
         }),
       });
       if (!response.ok) {
-        setError(await readApiError(response, "Failed to add source"));
+        setError(
+          await readApiError(response, "We couldn't add that feed. Please try again."),
+        );
         return;
       }
-      resetForm();
-      onOpenChange(false);
+      const created = (await response.json()) as { source?: { id: number } };
+
+      // Pull notices straight away so the source isn't empty.
+      let pulled = 0;
+      let syncProblem: string | null = null;
+      if (created.source?.id) {
+        try {
+          const syncResponse = await fetch("/api/sync", {
+            method: "POST",
+            cache: "no-store",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sourceId: created.source.id, notify: false }),
+          });
+          if (syncResponse.ok) {
+            const data = (await syncResponse.json()) as {
+              results?: Array<{ inserted: number; errors: string[] }>;
+            };
+            pulled = data.results?.[0]?.inserted ?? 0;
+            syncProblem = data.results?.[0]?.errors?.[0] ?? null;
+          } else {
+            syncProblem = (
+              await readApiError(syncResponse, "The first sync didn't finish.")
+            ).message;
+          }
+        } catch {
+          syncProblem = "The first sync didn't finish.";
+        }
+      }
+
       onCreated();
+      setSuccess(
+        syncProblem
+          ? `Feed added. ${syncProblem} Use Sync on the dashboard to try again.`
+          : `Feed added — ${pulled} notice${pulled === 1 ? "" : "s"} pulled in.`,
+      );
+      window.setTimeout(() => {
+        resetForm();
+        onOpenChange(false);
+      }, 1800);
     } catch {
-      setError({ message: "Failed to add source — check your connection" });
+      setError({ message: "We couldn't add that feed — check your connection and try again." });
     } finally {
       setLoading(false);
     }
@@ -111,11 +149,11 @@ export function AddSourceDialog({
     const parseResult = data.parseResult as ParseResult | undefined;
     if (parseResult?.errors.length) {
       setSuccess(
-        `Uploaded to Cloudinary. Parsing issue: ${parseResult.errors[0]}`,
+        `Document uploaded, but we couldn't read notices from it: ${parseResult.errors[0]}`,
       );
     } else if (parseResult) {
       setSuccess(
-        `Uploaded and parsed — ${parseResult.inserted} tender${parseResult.inserted === 1 ? "" : "s"} extracted.`,
+        `Document uploaded — ${parseResult.inserted} notice${parseResult.inserted === 1 ? "" : "s"} found.`,
       );
     } else {
       setSuccess("Document uploaded successfully.");

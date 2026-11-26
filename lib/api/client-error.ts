@@ -1,3 +1,5 @@
+import { friendlyErrorMessage, isTechnicalMessage } from "@/lib/api/friendly-error";
+
 export type ParsedClientError = {
   message: string;
   code?: string;
@@ -27,6 +29,32 @@ function firstFieldError(
   return null;
 }
 
+const FIELD_LABELS: Record<string, string> = {
+  name: "Name",
+  slug: "Workspace ID",
+  adminName: "Admin name",
+  adminEmail: "Email",
+  adminPassword: "Password",
+  email: "Email",
+  password: "Password",
+  url: "URL",
+  starterPackIds: "Kinds of work",
+};
+
+/** "Password: String must contain at least 8 character(s)" style message. */
+function firstFieldEntry(
+  fieldErrors?: Record<string, string[]>,
+): string | null {
+  if (!fieldErrors) return null;
+  for (const [field, messages] of Object.entries(fieldErrors)) {
+    if (messages?.[0]) {
+      const label = FIELD_LABELS[field] ?? field;
+      return label + ": " + messages[0];
+    }
+  }
+  return null;
+}
+
 export function parseClientError(
   payload: unknown,
   fallback = "Something went wrong",
@@ -40,13 +68,24 @@ export function parseClientError(
       message:
         body.errorMessage === "An unknown error has occurred"
           ? "Sync was cut off before it could finish. Sources that already updated are saved. Wait a minute, then sync again."
-          : body.errorMessage,
+          : isTechnicalMessage(body.errorMessage)
+            ? fallback
+            : body.errorMessage,
+    };
+  }
+
+  const validationField = firstFieldEntry(body.details?.fieldErrors);
+  if (body.code === "VALIDATION_ERROR" && validationField) {
+    return {
+      message: validationField,
+      code: body.code,
+      fieldErrors: body.details?.fieldErrors,
     };
   }
 
   if (typeof body.error === "string") {
     return {
-      message: body.error,
+      message: isTechnicalMessage(body.error) ? fallback : body.error,
       code: body.code,
       upgradeUrl: body.upgradeUrl,
       contact: body.contact,
@@ -97,4 +136,13 @@ export function isPlanLimitError(error: ParsedClientError): boolean {
     error.code === "SYNC_BLOCKED" ||
     error.code === "ORG_SUSPENDED"
   );
+}
+
+/**
+ * Message for a caught client-side error (failed fetch, bad JSON, or an Error
+ * built from an API body). Never shows raw runtime or SQL text.
+ */
+export function clientErrorMessage(error: unknown, fallback: string): string {
+  const friendly = friendlyErrorMessage(error, "generic");
+  return friendly === "Something went wrong. Please try again." ? fallback : friendly;
 }
