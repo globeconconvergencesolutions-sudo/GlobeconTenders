@@ -240,10 +240,18 @@ export function AnalyticsDashboard({ data }: AnalyticsDashboardProps) {
                             "text-xs font-medium capitalize",
                             row.status === "success"
                               ? "text-emerald-600"
-                              : "text-red-600",
+                              : row.status === "warning"
+                                ? "text-amber-600"
+                                : "text-red-600",
                           )}
                         >
-                          {row.status}
+                          {row.status === "success"
+                            ? "Success"
+                            : row.status === "warning"
+                              ? "Done, with a note"
+                              : row.status === "partial"
+                                ? "Had problems"
+                                : row.status}
                         </p>
                         <p className="text-xs text-muted-foreground">
                           {row.tenderCount} {opp}

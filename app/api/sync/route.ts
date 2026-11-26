@@ -110,9 +110,14 @@ export async function POST(request: Request) {
         triggeredBy: sourceId
           ? `manual:${user.email}:source:${sourceId}`
           : `manual:${user.email}`,
-        status: result.errors.length ? "partial" : "success",
+        status: result.errors.length
+          ? "partial"
+          : result.warnings?.length
+            ? "warning"
+            : "success",
         tenderCount: result.inserted + result.updated,
-        errorMessage: result.errors.length ? result.errors.join("; ") : null,
+        errorMessage:
+          [...result.errors, ...(result.warnings ?? [])].join("; ") || null,
       })),
     );
 

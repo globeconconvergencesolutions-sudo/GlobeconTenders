@@ -16,7 +16,7 @@ import { slugify } from "@/lib/matching";
 import { handleApiError } from "@/lib/api/errors";
 import { assertCanAddSource } from "@/lib/platform/limits";
 import { syncSource } from "@/lib/sync/engine";
-import { sharedFetch } from "@/lib/sync/fetch-cache";
+import { fetchPortalItems } from "@/lib/sync/portal-cache";
 import { fetchGenericRssTenders } from "@/lib/sync/generic-rss";
 
 const createSourceSchema = z.discriminatedUnion("type", [
@@ -160,10 +160,12 @@ export async function POST(request: Request) {
     // that silently never syncs. The result is shared with the first sync.
     if (payload.type === "link" && payload.adapter === "generic-rss") {
       try {
-        const items = await sharedFetch(
-          `generic-rss|${payload.url}|${payload.name}`,
-          () => fetchGenericRssTenders(payload.url, payload.name),
-        );
+        const { items } = await fetchPortalItems({
+          key: `generic-rss|${payload.url}`,
+          portal: payload.name,
+          ttlMs: 10 * 60 * 1000,
+          load: () => fetchGenericRssTenders(payload.url, payload.name),
+        });
         if (items.length === 0) {
           return NextResponse.json(
             {

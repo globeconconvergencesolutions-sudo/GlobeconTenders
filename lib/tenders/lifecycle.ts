@@ -140,6 +140,23 @@ export function resolveListingFields(input: {
     };
   }
 
+  // No real closing date, only an estimate (e.g. AfDB, notices that never
+  // state one). Show it until the estimate passes, then let it expire, so
+  // estimated notices don't sit on Live forever. Truly open-ended notices
+  // (portal says ROLLING / NO DEADLINE) keep the rolling state.
+  if (
+    !hard &&
+    !isRollingSourceStatus(sourceStatus) &&
+    deadlinePassed(input.deadline, now)
+  ) {
+    return {
+      listingState: "expired",
+      isClosed: true,
+      hasHardDeadline: false,
+      sourceStatus,
+    };
+  }
+
   if (!hard) {
     return {
       listingState: "rolling",

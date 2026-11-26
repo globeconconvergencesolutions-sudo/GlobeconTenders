@@ -6,6 +6,7 @@ import { Menu } from "lucide-react";
 
 import { SidebarBrand, SidebarPanel } from "@/components/layout/sidebar-panel";
 import { TrialBanner } from "@/components/layout/trial-banner";
+import { SyncManagerProvider } from "@/components/sync/sync-manager";
 import { Button } from "@/components/ui/button";
 import {
   getSidebarMode,
@@ -44,6 +45,7 @@ export function AppShell({ children }: AppShellProps) {
   }, [mobileOpen]);
 
   return (
+    <SyncManagerProvider>
     <div className="flex h-dvh overflow-hidden bg-background">
       <aside
         className={cn(
@@ -110,5 +112,6 @@ export function AppShell({ children }: AppShellProps) {
         </main>
       </div>
     </div>
+    </SyncManagerProvider>
   );
 }

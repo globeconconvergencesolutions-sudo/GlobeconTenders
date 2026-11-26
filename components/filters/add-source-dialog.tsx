@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Loader2 } from "lucide-react";
 
 import { SourceCatalogPanel } from "@/components/filters/source-catalog-panel";
+import { useSyncManager } from "@/components/sync/sync-manager";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -43,6 +44,7 @@ export function AddSourceDialog({
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const syncManager = useSyncManager();
 
   function resetForm() {
     setName("");
@@ -80,38 +82,17 @@ export function AddSourceDialog({
       }
       const created = (await response.json()) as { source?: { id: number } };
 
-      // Pull notices straight away so the source isn't empty.
-      let pulled = 0;
-      let syncProblem: string | null = null;
+      // The feed was test-read when it was added; pull its notices in the
+      // background so this dialog can close straight away.
       if (created.source?.id) {
-        try {
-          const syncResponse = await fetch("/api/sync", {
-            method: "POST",
-            cache: "no-store",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ sourceId: created.source.id, notify: false }),
-          });
-          if (syncResponse.ok) {
-            const data = (await syncResponse.json()) as {
-              results?: Array<{ inserted: number; errors: string[] }>;
-            };
-            pulled = data.results?.[0]?.inserted ?? 0;
-            syncProblem = data.results?.[0]?.errors?.[0] ?? null;
-          } else {
-            syncProblem = (
-              await readApiError(syncResponse, "The first sync didn't finish.")
-            ).message;
-          }
-        } catch {
-          syncProblem = "The first sync didn't finish.";
-        }
+        void syncManager?.start({
+          sources: [{ id: created.source.id, name: name.trim() || "RSS feed" }],
+        });
       }
 
       onCreated();
       setSuccess(
-        syncProblem
-          ? `Feed added. ${syncProblem} Use Sync on the dashboard to try again.`
-          : `Feed added — ${pulled} notice${pulled === 1 ? "" : "s"} pulled in.`,
+        "Feed added — its notices are being fetched in the background. The progress button in the corner shows when it's done.",
       );
       window.setTimeout(() => {
         resetForm();

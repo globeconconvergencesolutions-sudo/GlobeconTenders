@@ -18,7 +18,7 @@ import {
 import { getWorkspaceSettings } from "@/lib/settings/workspace";
 import { fetchAfdbProcurementTenders } from "@/lib/sync/afdb-procurement";
 import { fetchDocumentSourceTenders } from "@/lib/sync/document";
-import { sharedFetch } from "@/lib/sync/fetch-cache";
+import { fetchPortalItems } from "@/lib/sync/portal-cache";
 import { fetchGenericRssTenders } from "@/lib/sync/generic-rss";
 import { fetchKenyaPpipTenders } from "@/lib/sync/kenya-ppip";
 import { fetchTenderYetuTenders } from "@/lib/sync/tender-yetu";
@@ -44,6 +44,21 @@ export type SyncResult = {
   /** Rows kept in DB but gated out of Live (below match threshold). */
   irrelevant: number;
   errors: string[];
+  /** The sync worked, but something is worth knowing (paused portal, cached data). */
+  warnings?: string[];
+};
+
+/** How long one live read of a portal serves every org. */
+const PORTAL_TTL_MS: Partial<Record<Source["adapter"], number>> = {
+  "kenya-ppip": 30 * 60 * 1000,
+};
+const DEFAULT_PORTAL_TTL_MS = 10 * 60 * 1000;
+
+const PORTAL_NAMES: Partial<Record<Source["adapter"], string>> = {
+  "world-bank": "World Bank",
+  "tender-yetu": "Tender Yetu",
+  "kenya-ppip": "Kenya PPIP",
+  "afdb-procurement": "AfDB",
 };
 
 const IMPLEMENTED_ADAPTERS = new Set<Source["adapter"]>([
@@ -66,16 +81,26 @@ function sameStoredDeadline(stored: Date | string, next: Date): boolean {
 async function fetchItemsForAdapter(
   adapter: Source["adapter"],
   source: Source,
-): Promise<SyncTenderItem[]> {
-  // Uploaded documents belong to one org; everything else is a public portal
-  // that several orgs may sync, so the raw fetch is shared for a few minutes.
-  if (adapter === "document") return fetchDocumentSourceTenders(source);
-  const items = await sharedFetch(
-    `${adapter}|${source.url ?? ""}|${adapter === "generic-rss" ? source.name : ""}`,
-    () => fetchUncachedItems(adapter, source),
+): Promise<{ items: SyncTenderItem[]; warning?: string }> {
+  // Uploaded documents belong to one org; read them directly.
+  if (adapter === "document") {
+    return { items: await fetchDocumentSourceTenders(source) };
+  }
+  const portal = PORTAL_NAMES[adapter] ?? source.name ?? "The source";
+  const outcome = await fetchPortalItems({
+    key: `${adapter}|${source.url ?? ""}`,
+    portal,
+    ttlMs: PORTAL_TTL_MS[adapter] ?? DEFAULT_PORTAL_TTL_MS,
+    load: () => fetchUncachedItems(adapter, source),
+  });
+  // Shared results are reused by other orgs: copy, and label feeds with this
+  // org's own name for the source.
+  const items = outcome.items.map((item) =>
+    adapter === "generic-rss"
+      ? { ...item, projectLabel: source.name || item.projectLabel }
+      : { ...item },
   );
-  // Callers may annotate items; never hand out the cached objects themselves.
-  return items.map((item) => ({ ...item }));
+  return { items, warning: outcome.warning };
 }
 
 async function fetchUncachedItems(
@@ -103,7 +128,15 @@ async function fetchUncachedItems(
   }
 }
 
+/**
+ * Time one source sync may spend on notices before saving and stopping.
+ * Keeps each request under the hosting gateway's limit; whatever is left
+ * is picked up by the next sync (the portal read is cached meanwhile).
+ */
+const SYNC_TIME_BUDGET_MS = Number(process.env.SYNC_TIME_BUDGET_MS) || 15_000;
+
 export async function syncSource(sourceId: number): Promise<SyncResult> {
+  const startedAt = Date.now();
   const db = getDb();
   if (!db) throw new Error("Database not configured");
 
@@ -152,7 +185,9 @@ export async function syncSource(sourceId: number): Promise<SyncResult> {
       ),
   ]);
 
-  const items = await fetchItemsForAdapter(source.adapter, source);
+  const fetched = await fetchItemsForAdapter(source.adapter, source);
+  const items = fetched.items;
+  const warnings = fetched.warning ? [fetched.warning] : [];
 
   if (source.adapter === "generic-rss" && items.length > 0) {
     await db
@@ -232,7 +267,13 @@ export async function syncSource(sourceId: number): Promise<SyncResult> {
     score: number;
   }> = [];
 
-  for (const item of items) {
+  let deferred = 0;
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index];
+    if (Date.now() - startedAt > SYNC_TIME_BUDGET_MS) {
+      deferred = items.length - index;
+      break;
+    }
     if (seen.has(item.referenceId)) continue;
     seen.add(item.referenceId);
     try {
@@ -413,6 +454,12 @@ export async function syncSource(sourceId: number): Promise<SyncResult> {
     }
   }
 
+  if (deferred > 0) {
+    warnings.push(
+      `${deferred} more notices will be added on the next sync (this run hit its time limit).`,
+    );
+  }
+
   if (itemFailures > 1) {
     errors[0] = `${itemFailures} notices couldn't be processed. ${errors[0]}`;
   }
@@ -421,8 +468,8 @@ export async function syncSource(sourceId: number): Promise<SyncResult> {
     .update(sources)
     .set({
       lastSyncedAt: new Date(),
-      lastSyncStatus: errors.length ? "partial" : "success",
-      lastSyncError: errors.length ? errors[0] : null,
+      lastSyncStatus: errors.length ? "partial" : warnings.length ? "warning" : "success",
+      lastSyncError: errors[0] ?? warnings[0] ?? null,
     })
     .where(eq(sources.id, source.id));
 
@@ -434,6 +481,7 @@ export async function syncSource(sourceId: number): Promise<SyncResult> {
     unchanged,
     irrelevant,
     errors,
+    warnings,
   };
 }
 

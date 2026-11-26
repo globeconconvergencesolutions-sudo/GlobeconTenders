@@ -4,7 +4,28 @@ export type RssItem = {
   description?: string;
   pubDate?: string;
   guid?: string;
+  /** Structured closing date when the feed provides one (UNDP and others). */
+  deadline?: string;
+  /** Country tag when the feed provides one. */
+  country?: string;
 };
+
+const DEADLINE_TAGS = [
+  "undpprocnot:deadline",
+  "deadline",
+  "closing_date",
+  "closingDate",
+  "closingdate",
+];
+const COUNTRY_TAGS = ["undpprocnot:duty_station_cty", "country"];
+
+function firstTag(block: string, tags: string[]): string | undefined {
+  for (const tag of tags) {
+    const value = readTag(block, tag);
+    if (value && stripTags(value)) return stripTags(value);
+  }
+  return undefined;
+}
 
 function decodeEntities(text: string): string {
   return text
@@ -56,6 +77,8 @@ export function parseRssFeed(xml: string): RssItem[] {
         readTag(block, "dc:date") ??
         readTag(block, "date"),
       guid: readTag(block, "guid") ?? aboutMatch?.[1],
+      deadline: firstTag(block, DEADLINE_TAGS),
+      country: firstTag(block, COUNTRY_TAGS),
     });
   }
 

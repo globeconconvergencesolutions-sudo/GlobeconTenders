@@ -148,16 +148,19 @@ export function FilterCommandBar({
                   variant="outline"
                   size="sm"
                   className="h-11 rounded-xl sm:px-3"
-                  disabled={syncing}
                   onClick={onSync}
                   data-sync-trigger
+                  aria-label={syncing ? "Sync running — show progress" : t("sync")}
+                  title={syncing ? "Show sync progress" : undefined}
                 >
                   {syncing ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
                     <RefreshCw className="h-4 w-4" />
                   )}
-                  <span className="hidden sm:inline">{t("sync")}</span>
+                  <span className="hidden sm:inline">
+                    {syncing ? "Syncing…" : t("sync")}
+                  </span>
                 </Button>
               )}
               {showSavedTenders && (
