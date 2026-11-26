@@ -30,6 +30,7 @@ type LoginFormProps = {
 };
 
 const initialState: LoginActionState = {};
+const LAST_WORKSPACE_KEY = "gt-last-workspace";
 
 export function LoginForm({
   callbackUrl = "/",
@@ -45,8 +46,27 @@ export function LoginForm({
   );
 
   useEffect(() => {
-    setWorkspace(orgSlug);
+    if (orgSlug) {
+      setWorkspace(orgSlug);
+      return;
+    }
+    // No workspace in the link: offer the one this browser used last time.
+    try {
+      const remembered = window.localStorage.getItem(LAST_WORKSPACE_KEY);
+      if (remembered) setWorkspace(remembered);
+    } catch {
+      // storage unavailable — the field just stays empty
+    }
   }, [orgSlug]);
+
+  function rememberWorkspace() {
+    try {
+      const normalized = workspace.trim().toLowerCase();
+      if (normalized) window.localStorage.setItem(LAST_WORKSPACE_KEY, normalized);
+    } catch {
+      // ignore
+    }
+  }
 
   function handleWorkspaceBlur() {
     const normalized = workspace.trim().toLowerCase();
@@ -58,7 +78,7 @@ export function LoginForm({
   }
 
   return (
-    <form action={formAction} className="space-y-5">
+    <form action={formAction} onSubmit={rememberWorkspace} className="space-y-5">
       <input type="hidden" name="callbackUrl" value={callbackUrl} />
 
       <div className="space-y-2">

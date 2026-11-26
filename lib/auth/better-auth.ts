@@ -6,7 +6,7 @@ import { nanoid } from "nanoid";
 
 import { getAuthDb } from "@/lib/db/auth-db";
 import * as schema from "@/lib/db/schema";
-import { getPlatformAppUrl } from "@/lib/tenant/config";
+import { getKnownAppOrigins, getPlatformAppUrl } from "@/lib/tenant/config";
 
 function normalizeOrigin(url: string): string {
   return url.replace(/\/$/, "");
@@ -22,16 +22,9 @@ function resolveBaseURL(): string {
 }
 
 function resolveTrustedOrigins(baseURL: string): string[] {
-  const origins = new Set<string>([baseURL]);
-  for (const value of [
-    process.env.BETTER_AUTH_URL,
-    process.env.AUTH_URL,
-    process.env.APP_URL,
-    getPlatformAppUrl(),
-  ]) {
-    if (value) origins.add(normalizeOrigin(value));
-  }
-  return [...origins];
+  // The app answers on the custom domain, Netlify's addresses and any host in
+  // PLATFORM_APEX_HOSTS; trust them all so auth works whichever one is used.
+  return [...new Set([baseURL, ...getKnownAppOrigins()])];
 }
 
 function createAuth() {

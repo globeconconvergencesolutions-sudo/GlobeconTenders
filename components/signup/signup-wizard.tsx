@@ -20,10 +20,10 @@ import { Label } from "@/components/ui/label";
 import { ApiErrorAlert } from "@/components/ui/api-error-alert";
 import { readApiError, type ParsedClientError } from "@/lib/api/client-error";
 import {
-  getWorkspaceHostLabel,
   PLATFORM_PRODUCT_NAME,
   WORKSPACE_LOGIN_PARAM,
 } from "@/lib/tenant/config";
+import { useAppHost } from "@/lib/tenant/use-app-origin";
 import { cn } from "@/lib/utils";
 
 type TemplateSummary = {
@@ -112,7 +112,7 @@ export function SignupWizard() {
       .finally(() => setLoadingTemplates(false));
   }, []);
 
-  const workspaceHostLabel = getWorkspaceHostLabel();
+  const workspaceHostLabel = useAppHost();
 
   const selectedTemplate = templates.find((t) => t.id === form.templateId);
   const needsPacks =

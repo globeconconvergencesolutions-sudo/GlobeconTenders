@@ -26,8 +26,8 @@ export default async function AdminUsersPage() {
               Team management
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Invite colleagues and assign a role. Each role is limited to the
-              pages and actions listed below.
+              Invite colleagues and give each one a role. Tap a role to see
+              exactly what it can open and do.
             </p>
           </div>
         </div>

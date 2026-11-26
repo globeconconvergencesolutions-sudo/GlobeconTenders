@@ -1,3 +1,4 @@
+import { getPlatformAppUrl } from "@/lib/tenant/config";
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 
@@ -29,7 +30,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const title = `${org.branding.displayName} ${org.branding.productTagline}`;
 
   return {
-    metadataBase: new URL(process.env.APP_URL ?? "http://localhost:3000"),
+    metadataBase: new URL(getPlatformAppUrl()),
     title: {
       default: title,
       template: `%s | ${title}`,

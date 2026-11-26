@@ -1,3 +1,4 @@
+import { getPlatformAppUrl } from "@/lib/tenant/config";
 import { loadEnv } from "@/lib/env";
 
 export type EmailConfig = {
@@ -22,7 +23,7 @@ function getSmtpCredentials(): EmailConfig | null {
     user,
     appPassword,
     fromName: process.env.GMAIL_FROM_NAME?.trim() || "Globecon Tender Watch",
-    appUrl: process.env.APP_URL?.trim() || "http://localhost:3000",
+    appUrl: getPlatformAppUrl(),
     enabled: true,
   };
 }

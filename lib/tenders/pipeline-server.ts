@@ -121,6 +121,9 @@ export type PipelineCard = {
   title: string;
   titleEn: string | null;
   deadline: Date;
+  /** False when the closing date is only an estimate. */
+  hasHardDeadline: boolean;
+  url: string | null;
   sourceName: string;
   sourceColor: string;
   pipeline: PipelineState;
@@ -140,6 +143,8 @@ export async function listPipelineTenders(
       title: tenders.title,
       titleEn: tenders.titleEn,
       deadline: tenders.deadline,
+      hasHardDeadline: tenders.hasHardDeadline,
+      url: tenders.url,
       customFields: tenders.customFields,
       sourceName: sources.name,
       sourceColor: sources.color,

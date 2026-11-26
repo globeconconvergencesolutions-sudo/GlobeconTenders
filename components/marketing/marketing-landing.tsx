@@ -17,8 +17,6 @@ import { AppLogo } from "@/components/brand/app-logo";
 import { Button } from "@/components/ui/button";
 import {
   PLATFORM_PRODUCT_NAME,
-  PLATFORM_STAGING_HOST,
-  PLATFORM_WORKSPACE_HOST,
   getWorkspaceHostLabel,
 } from "@/lib/tenant/config";
 import { listTemplateSummaries } from "@/lib/templates/load";
@@ -309,9 +307,8 @@ export function MarketingLanding() {
               Ready to launch your workspace?
             </h2>
             <p className="mt-4 text-slate-400">
-              Sign up in minutes. Your team gets a dedicated subdomain on{" "}
-              {PLATFORM_STAGING_HOST} today, with cutover to {PLATFORM_WORKSPACE_HOST} when
-              DNS is ready.
+              Sign up in minutes. Your whole team signs in at{" "}
+              {workspaceHost} with your workspace ID.
             </p>
             <Button asChild size="lg" className="mt-8 h-12 bg-blue-600 px-10 hover:bg-blue-500">
               <Link href="/signup">

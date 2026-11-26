@@ -34,10 +34,8 @@ import {
 import {
   DEFAULT_ORG_SLUG,
   PLATFORM_PRODUCT_NAME,
-  PLATFORM_STAGING_HOST,
-  getWorkspaceHostLabel,
 } from "@/lib/tenant/config";
-import { buildOrgLoginUrl } from "@/lib/platform/login-url";
+import { useAppHost, useOrgLoginUrl } from "@/lib/tenant/use-app-origin";
 import { PLAN_DEFINITIONS, type PlanId } from "@/lib/platform/plans";
 import { showErrorToast, showSuccessToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -91,6 +89,8 @@ const statusBadgeClass: Record<string, string> = {
 const planOptions = Object.values(PLAN_DEFINITIONS);
 
 export function PlatformOrgsPanel() {
+  const appHost = useAppHost();
+  const buildOrgLoginUrl = useOrgLoginUrl();
   const [orgs, setOrgs] = useState<OrgRow[]>([]);
   const [templates, setTemplates] = useState<TemplateSummary[]>([]);
   const [starterPacks, setStarterPacks] = useState<StarterPackSummary[]>([]);
@@ -268,7 +268,7 @@ export function PlatformOrgsPanel() {
           <p className="text-sm text-muted-foreground">
             Tenants on {PLATFORM_PRODUCT_NAME}. All workspaces share{" "}
             <code className="rounded bg-slate-100 px-1 dark:bg-slate-800">
-              {getWorkspaceHostLabel()}/login
+              {appHost}/login
             </code>{" "}
             and sign in with their workspace ID.
           </p>
@@ -358,7 +358,7 @@ export function PlatformOrgsPanel() {
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Current deployment host: {PLATFORM_STAGING_HOST}. Each org uses a workspace
+        Current host: {appHost}. Each org uses a workspace
         ID at login (e.g.{" "}
         <code className="rounded bg-slate-100 px-1 dark:bg-slate-800">globecon</code>
         ). Only platform admins signed into Globecon can permanently delete a

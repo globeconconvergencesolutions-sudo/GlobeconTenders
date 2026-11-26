@@ -1,3 +1,4 @@
+import { getPlatformAppUrl } from "@/lib/tenant/config";
 import { publicErrorMessage } from "@/lib/api/friendly-error";
 import { NextResponse } from "next/server";
 
@@ -26,7 +27,7 @@ export async function POST(_request: Request, context: RouteContext) {
     }
 
     const config = getTransactionalEmailConfig();
-    const appUrl = config?.appUrl ?? process.env.APP_URL ?? "http://localhost:3000";
+    const appUrl = config?.appUrl ?? getPlatformAppUrl();
 
     const result = await getOrCreateTenderShareLink({
       tenderId,
